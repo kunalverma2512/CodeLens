@@ -1,5 +1,4 @@
 import ApiResponse from "../../utils/ApiResponse.js";
-import ApiError from "../../utils/ApiError.js";
 import ContestService from "./service.js";
 
 class ContestController {
@@ -10,7 +9,7 @@ class ContestController {
         .status(200)
         .json(ApiResponse.success("Upcoming Codeforces contests fetched.", contests));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -19,7 +18,7 @@ class ContestController {
       const contestIds = await ContestService.getUserReminderIds(req.user._id);
       res.status(200).json(ApiResponse.success("Reminders fetched.", contestIds));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -28,7 +27,7 @@ class ContestController {
       const reminders = await ContestService.getActiveReminders(req.user._id);
       res.status(200).json(ApiResponse.success("Active reminders fetched.", reminders));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -37,7 +36,7 @@ class ContestController {
       const result = await ContestService.addReminder(req.user._id, req.body.contestId);
       res.status(200).json(ApiResponse.success(result.message, result));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -48,7 +47,7 @@ class ContestController {
       const result = await ContestService.removeReminder(req.user._id, req.params.contestId);
       res.status(200).json(ApiResponse.success(result.message, result));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -57,7 +56,7 @@ class ContestController {
       const result = await ContestService.markReminderNotified(req.user._id, req.params.contestId);
       res.status(200).json(ApiResponse.success(result.message, result));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 }

@@ -61,11 +61,13 @@ const userSchema = new mongoose.Schema({
 
   // Security
   security: {
-    resetPasswordToken: String,
-    resetPasswordExpiry: Date,
+    resetPasswordToken: { type: String, select: false },
+    resetPasswordExpiry: { type: Date, select: false },
     // Hashed refresh token — enables server-side logout/revocation.
-    // We store the hash (not the raw token) so a DB breach doesn't expose live tokens.
-    refreshTokenHash: { type: String, select: false }
+    // We store the SHA-256 hash (not the raw token) so a DB breach doesn't expose live tokens.
+    refreshTokenHash: { type: String, select: false },
+    // Incremented on logout, password reset, and detected token reuse to revoke active JWTs.
+    tokenVersion: { type: Number, default: 0 }
   },
 
   // Metadata

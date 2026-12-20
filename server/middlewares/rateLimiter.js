@@ -1,4 +1,4 @@
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
 // Global rate limiter for all routes
 export const globalLimiter = rateLimit({
@@ -39,9 +39,7 @@ export const githubSyncLimiter = rateLimit({
     if (req.user && req.user._id) {
       return req.user._id.toString();
     }
-    // Fallback to forwarded IP or remote address to bypass express-rate-limit IPv6 validation error
-    // while still effectively rate-limiting by IP for unauthenticated users.
-    return (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").toString();
+    return ipKeyGenerator(req.ip || req.socket?.remoteAddress || "unknown");
   }
 });
 
@@ -70,9 +68,7 @@ export const apexChatLimiter = rateLimit({
     if (req.user && req.user._id) {
       return `apex:${req.user._id.toString()}`;
     }
-    // Should never reach here since authMiddleware runs before this,
-    // but safe fallback to prevent server errors
-    return (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").toString();
+    return ipKeyGenerator(req.ip || req.socket?.remoteAddress || "unknown");
   },
   // Skip rate limiting for non-message routes (create, list, load, delete)
   // Only the sendMessage endpoint (POST /:id/message) should be limited

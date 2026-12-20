@@ -1,7 +1,86 @@
-import { verifyToken, verifyRefreshToken, generateAccessToken, setAccessTokenCookie, clearAuthCookies } from "../utils/tokenHelper.js";
+import {
+  verifyToken,
+  verifyRefreshToken,
+  verifyRefreshTokenHash,
+  generateAccessToken,
+  setAccessTokenCookie,
+  clearAuthCookies
+} from "../utils/tokenHelper.js";
 import User from "../models/User.js";
 import ApiError from "../utils/ApiError.js";
-import bcrypt from "bcryptjs";
+
+/**
+ * Silently issues a new accessToken cookie using the validated refreshToken cookie.
+ * Does NOT rotate the refresh token here to avoid multi-tab / parallel-request races.
+ */
+const trySilentRefresh = async (req, res) => {
+  try {
+    const refreshToken = req.cookies?.refreshToken;
+    const refreshDecoded = verifyRefreshToken(refreshToken);
+    const userId = refreshDecoded.userId || refreshDecoded.id || refreshDecoded._id;
+
+    if (!userId) {
+      clearAuthCookies(res);
+      throw new ApiError(401, "Invalid session. Please log in again.");
+    }
+
+    const refreshUser = await User.findById(userId).select("+security.refreshTokenHash");
+    if (!refreshUser) {
+      clearAuthCookies(res);
+      throw new ApiError(401, "User not found.");
+    }
+
+    const storedHash = refreshUser.security?.refreshTokenHash;
+    if (!storedHash) {
+      clearAuthCookies(res);
+      throw new ApiError(401, "Session has been revoked. Please log in again.");
+    }
+
+    const currentVersion = refreshUser.security?.tokenVersion ?? 0;
+    if ((refreshDecoded.tv ?? 0) !== currentVersion) {
+      clearAuthCookies(res);
+      throw new ApiError(401, "Session has been revoked. Please log in again.");
+    }
+
+    const isValid = verifyRefreshTokenHash(refreshToken, storedHash);
+    if (!isValid) {
+      await User.findByIdAndUpdate(userId, {
+        $unset: { "security.refreshTokenHash": "" },
+        $inc: { "security.tokenVersion": 1 }
+      });
+      clearAuthCookies(res);
+      throw new ApiError(401, "Invalid session. Please log in again.");
+    }
+
+    const newAccessToken = generateAccessToken({
+      userId: refreshUser._id,
+      email: refreshUser.email,
+      role: refreshUser.role,
+      tv: currentVersion
+    });
+
+    setAccessTokenCookie(res, newAccessToken);
+
+    if (refreshUser.security) {
+      refreshUser.security.refreshTokenHash = undefined;
+    }
+
+    return {
+      decoded: {
+        userId: refreshUser._id,
+        email: refreshUser.email,
+        role: refreshUser.role,
+        tv: currentVersion
+      },
+      user: refreshUser
+    };
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    throw new ApiError(401, "Session expired. Please log in again.");
+  }
+};
 
 /**
  * Auth Middleware
@@ -9,12 +88,9 @@ import bcrypt from "bcryptjs";
  * Token resolution order:
  *   1. req.cookies.accessToken   (HttpOnly cookie — primary, works with browser navigations)
  *   2. Authorization: Bearer ... (fallback for API clients / testing)
- *
- * If the access token is expired BUT a valid refresh token cookie exists,
- * we transparently issue a new access token cookie (silent refresh).
+ *   3. req.cookies.refreshToken  (silent refresh when 15m accessToken cookie was evicted)
  */
 const authMiddleware = async (req, res, next) => {
-
   try {
     let token = null;
     let tokenSource = null;
@@ -33,113 +109,67 @@ const authMiddleware = async (req, res, next) => {
       }
     }
 
-    if (!token) {
-      throw new ApiError(401, "Access denied. No token provided.");
-    }
-
     let prefetchedUser = null;
- 
     let decoded;
-    try {
-      decoded = verifyToken(token);
-    } catch (err) {
-      // ── Silent token refresh via refresh cookie ───────────────────────
-      if (err.name === "TokenExpiredError" && tokenSource === "cookie" && req.cookies?.refreshToken) {
-        try {
-          const refreshDecoded = verifyRefreshToken(req.cookies.refreshToken);
-          const userId = refreshDecoded.userId || refreshDecoded.id || refreshDecoded._id;
 
-          // Validate refresh token against stored hash
-          const refreshUser = await User.findById(userId).select("+security.refreshTokenHash");
-          
-          if (!refreshUser) {
-            throw new ApiError(401, "User not found.");
-          }
-          
-          const storedHash = refreshUser.security?.refreshTokenHash;
-          if (!storedHash) {
-            clearAuthCookies(res);
-            throw new ApiError(401, "Session has been revoked. Please log in again.");
-          }
-          
-          const isValid = await bcrypt.compare(
-            req.cookies.refreshToken,
-            storedHash
-          );
-          
-          if (!isValid) {
-            await User.findByIdAndUpdate(userId, {
-              $unset: { "security.refreshTokenHash": "" }
-            });
-            
-            clearAuthCookies(res);
-            
-            throw new ApiError(
-              401,
-              "Invalid session. Please log in again."
-            );
-          }
-          const newAccessToken = generateAccessToken({
-            userId: refreshUser._id,
-            email: refreshUser.email,
-            role: refreshUser.role
-          });
-
-          // Set only the new access token cookie
-          setAccessTokenCookie(res, newAccessToken);
-
-          decoded = {
-            userId: refreshUser._id,
-            email: refreshUser.email,
-            role: refreshUser.role
-          };
-        
-          if (refreshUser.security) {
-            refreshUser.security.refreshTokenHash = undefined;
-          }
-          prefetchedUser = refreshUser;
-
-        } catch (error) {
-          if (error instanceof ApiError) {
-            throw error;
-          }
-
-          throw new ApiError(
-            401,
-            "Session expired. Please log in again."
-          );
-        } 
+    if (!token) {
+      // Browser evicts accessToken cookie after 15m maxAge while keeping 30d refreshToken.
+      if (req.cookies?.refreshToken) {
+        tokenSource = "cookie";
+        const refreshed = await trySilentRefresh(req, res);
+        decoded = refreshed.decoded;
+        prefetchedUser = refreshed.user;
       } else {
-        throw new ApiError(401, "Invalid or expired token.");
+        throw new ApiError(401, "Access denied. No token provided.");
+      }
+    } else {
+      try {
+        decoded = verifyToken(token);
+      } catch (err) {
+        if (err.name === "TokenExpiredError" && tokenSource === "cookie" && req.cookies?.refreshToken) {
+          const refreshed = await trySilentRefresh(req, res);
+          decoded = refreshed.decoded;
+          prefetchedUser = refreshed.user;
+        } else {
+          throw new ApiError(401, "Invalid or expired token.");
+        }
       }
     }
 
-      const userId = decoded.userId || decoded.id || decoded._id;
+    const userId = decoded.userId || decoded.id || decoded._id;
 
-      if (!userId) {
-        throw new ApiError(401, "Invalid token payload.");
+    if (!userId) {
+      throw new ApiError(401, "Invalid token payload.");
+    }
+
+    const user = prefetchedUser ?? await User.findById(userId).select("-password");
+    if (!user) {
+      throw new ApiError(401, "User not found or account deleted.");
+    }
+
+    const currentVersion = user.security?.tokenVersion ?? 0;
+    if ((decoded.tv ?? 0) !== currentVersion) {
+      if (tokenSource === "cookie") {
+        clearAuthCookies(res);
       }
+      throw new ApiError(401, "Session has been revoked. Please log in again.");
+    }
 
-      const user = prefetchedUser ?? await User.findById(userId).select("-password");
-      if (!user) {
-        throw new ApiError(401, "User not found or account deleted.");
-      }
-
-      req.user = user;
-      next();
-    } catch (error) {
-      if (error instanceof ApiError) {
-        return res.status(error.statusCode).json({
-          success: false,
-          message: error.message
-        });
-      }
-
-      return res.status(401).json({
+    req.user = user;
+    next();
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return res.status(error.statusCode).json({
         success: false,
-        message: "Invalid or expired token."
-     });
+        message: error.message
+      });
     }
-  };
+
+    return res.status(401).json({
+      success: false,
+      message: "Invalid or expired token."
+    });
+  }
+};
 
 export default authMiddleware;

@@ -35,6 +35,22 @@ const githubConnectRateLimit = rateLimit({
   message: { success: false, message: "Too many GitHub connect attempts. Please try again shortly." }
 });
 
+const refreshRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: "Too many token refresh attempts. Please try again later." }
+});
+
+const githubOAuthRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: "Too many GitHub OAuth attempts. Please try again later." }
+});
+
 // ── Email Auth Routes ─────────────────────────────────────────────────────────
 router.post("/register",         authRateLimit, validate(registerSchema),       AuthController.register);
 router.post("/verify-otp",       authRateLimit, validate(verifyOtpSchema),      AuthController.verifyOtp);
@@ -66,13 +82,13 @@ router.get("/me", authMiddleware, AuthController.getMe);
  * authMiddleware populates req.user for DB-side revocation.
  * Cookies are cleared even if auth fails (best-effort).
  */
-router.post("/logout", authMiddleware, csrfProtection, AuthController.logout);
+router.post("/logout", csrfProtection, AuthController.logout);
 
 /**
  * POST /api/auth/refresh
  * Issues new access token from refresh token cookie.
  */
-router.post("/refresh", csrfProtection, AuthController.refresh);
+router.post("/refresh", refreshRateLimit, csrfProtection, AuthController.refresh);
 
 // ── GitHub OAuth Routes ───────────────────────────────────────────────────────
 
@@ -81,7 +97,7 @@ router.post("/refresh", csrfProtection, AuthController.refresh);
  * Initiates GitHub OAuth for login/signup. Browser navigates here directly.
  * Optional query: ?redirectPath=/some-path
  */
-router.get("/github/start", validateQuery(githubStartSchema), AuthController.startGithubAuth);
+router.get("/github/start", githubOAuthRateLimit, validateQuery(githubStartSchema), AuthController.startGithubAuth);
 
 /**
  * GET /api/auth/github/connect-init
@@ -102,6 +118,6 @@ router.get(
  * GET /api/auth/github/callback
  * GitHub redirects here after user authorizes. Sets cookies and redirects to frontend.
  */
-router.get("/github/callback", validateQuery(githubCallbackSchema), AuthController.githubCallback);
+router.get("/github/callback", githubOAuthRateLimit, validateQuery(githubCallbackSchema), AuthController.githubCallback);
 
 export default router;

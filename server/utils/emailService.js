@@ -47,6 +47,7 @@ const sendEmail = async ({ to, subject, htmlContent }) => {
   console.log(`[emailService] Sending "${subject}" to ${to} via Brevo API`);
 
   await axios.post(BREVO_API_URL, payload, {
+    timeout: 10_000,
     headers: {
       "api-key":      BREVO_API_KEY,   // Brevo auth header — NOT "Authorization: Bearer"
       "Content-Type": "application/json"

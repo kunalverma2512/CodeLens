@@ -1,72 +1,80 @@
 import ApiResponse from "../../utils/ApiResponse.js";
 import ApiError from "../../utils/ApiError.js";
 import AuthService from "./service.js";
-import { setAuthCookies, clearAuthCookies, verifyRefreshToken, generateAccessToken, generateRefreshToken } from "../../utils/tokenHelper.js";
+import {
+  setAuthCookies,
+  clearAuthCookies,
+  verifyToken,
+  verifyRefreshToken,
+  generateAccessToken,
+  generateRefreshToken,
+  hashRefreshToken,
+  verifyRefreshTokenHash
+} from "../../utils/tokenHelper.js";
 import User from "../../models/User.js";
-import bcrypt from "bcryptjs";
 
 class AuthController {
   // ── Email Auth ───────────────────────────────────────────────────────────────
 
   static async register(req, res, next) {
     try {
-      const result = await AuthService.register(req.body);
+      const result = await AuthService.register(req.validatedData || req.body);
       res.status(201).json(ApiResponse.success(result.message, result.user));
     } catch (error) {
-      next(error instanceof ApiError ? error : new ApiError(500, error.message));
+      next(error);
     }
   }
 
   static async verifyOtp(req, res, next) {
     try {
-      const result = await AuthService.verifyOtp(req.body);
+      const result = await AuthService.verifyOtp(req.validatedData || req.body);
       // Store hashed refresh token for revocation support
       await AuthController.#persistRefreshToken(result.user.id, result.refreshToken);
       // Set HttpOnly cookies — no token in response body
       setAuthCookies(res, result.accessToken, result.refreshToken);
       res.status(200).json(ApiResponse.success(result.message, { user: result.user }));
     } catch (error) {
-      next(error instanceof ApiError ? error : new ApiError(500, error.message));
+      next(error);
     }
   }
 
   static async login(req, res, next) {
     try {
-      const result = await AuthService.login(req.body);
+      const result = await AuthService.login(req.validatedData || req.body);
       // Store hashed refresh token for revocation support
       await AuthController.#persistRefreshToken(result.user.id, result.refreshToken);
       // Set HttpOnly cookies — no token in response body
       setAuthCookies(res, result.accessToken, result.refreshToken);
       res.status(200).json(ApiResponse.success(result.message, { user: result.user }));
     } catch (error) {
-      next(error instanceof ApiError ? error : new ApiError(500, error.message));
+      next(error);
     }
   }
 
   static async forgotPassword(req, res, next) {
     try {
-      const result = await AuthService.forgotPassword(req.body);
+      const result = await AuthService.forgotPassword(req.validatedData || req.body);
       res.status(200).json(ApiResponse.success(result.message));
     } catch (error) {
-      next(error instanceof ApiError ? error : new ApiError(500, error.message));
+      next(error);
     }
   }
 
   static async resetPassword(req, res, next) {
     try {
-      const result = await AuthService.resetPassword(req.body);
+      const result = await AuthService.resetPassword(req.validatedData || req.body);
       res.status(200).json(ApiResponse.success(result.message));
     } catch (error) {
-      next(error instanceof ApiError ? error : new ApiError(500, error.message));
+      next(error);
     }
   }
 
   static async resendOtp(req, res, next) {
     try {
-      const result = await AuthService.resendOtp(req.body);
+      const result = await AuthService.resendOtp(req.validatedData || req.body);
       res.status(200).json(ApiResponse.success(result.message));
     } catch (error) {
-      next(error instanceof ApiError ? error : new ApiError(500, error.message));
+      next(error);
     }
   }
 
@@ -104,22 +112,21 @@ class AuthController {
         }
       }));
     } catch (error) {
-      next(error instanceof ApiError ? error : new ApiError(500, error.message));
+      next(error);
     }
   }
 
   /**
    * POST /api/auth/logout
-   * Clears auth cookies and invalidates the refresh token server-side.
-   * Protected by authMiddleware (best-effort — even if auth fails, cookies are cleared).
+   * Clears auth cookies and revokes active tokens server-side (best-effort even if expired).
    */
   static async logout(req, res, next) {
     try {
-      // Invalidate the stored refresh token hash so the token can't be reused
-      // even if an attacker captured it from a cookie jar or network sniff.
-      if (req.user?._id) {
-        await User.findByIdAndUpdate(req.user._id, {
-          $unset: { "security.refreshTokenHash": "" }
+      const userId = AuthController.#extractVerifiedUserIdForLogout(req);
+      if (userId) {
+        await User.findByIdAndUpdate(userId, {
+          $unset: { "security.refreshTokenHash": "" },
+          $inc: { "security.tokenVersion": 1 }
         });
       }
       clearAuthCookies(res);
@@ -127,7 +134,7 @@ class AuthController {
     } catch (error) {
       // Even if DB update fails, we must still clear the cookies — best-effort.
       clearAuthCookies(res);
-      next(error instanceof ApiError ? error : new ApiError(500, error.message));
+      next(error);
     }
   }
 
@@ -158,16 +165,31 @@ class AuthController {
       if (!storedHash) {
         throw new ApiError(401, "Session has been revoked. Please log in again.");
       }
-      const isValid = await bcrypt.compare(refreshToken, storedHash);
+
+      const currentVersion = user.security?.tokenVersion ?? 0;
+      if ((decoded.tv ?? 0) !== currentVersion) {
+        clearAuthCookies(res);
+        throw new ApiError(401, "Session has been revoked. Please log in again.");
+      }
+
+      const isValid = verifyRefreshTokenHash(refreshToken, storedHash);
       if (!isValid) {
-        // The token presented doesn't match — possible theft; clear everything.
-        await User.findByIdAndUpdate(userId, { $unset: { "security.refreshTokenHash": "" } });
+        // The token presented doesn't match — possible theft; revoke all sessions.
+        await User.findByIdAndUpdate(userId, {
+          $unset: { "security.refreshTokenHash": "" },
+          $inc: { "security.tokenVersion": 1 }
+        });
         clearAuthCookies(res);
         throw new ApiError(401, "Invalid session. Please log in again.");
       }
 
       // Issue rotated token pair
-      const tokenPayload = { userId: user._id, email: user.email, role: user.role };
+      const tokenPayload = {
+        userId: user._id,
+        email: user.email,
+        role: user.role,
+        tv: currentVersion
+      };
       const newAccessToken = generateAccessToken(tokenPayload);
       const newRefreshToken = generateRefreshToken(tokenPayload);
 
@@ -177,8 +199,20 @@ class AuthController {
       setAuthCookies(res, newAccessToken, newRefreshToken);
       res.status(200).json(ApiResponse.success("Token refreshed"));
     } catch (error) {
-      clearAuthCookies(res);
-      next(error instanceof ApiError ? error : new ApiError(401, "Session expired. Please log in again."));
+      if (
+        error instanceof ApiError ||
+        error.name === "JsonWebTokenError" ||
+        error.name === "TokenExpiredError"
+      ) {
+        clearAuthCookies(res);
+        return next(
+          error instanceof ApiError
+            ? error
+            : new ApiError(401, "Session expired. Please log in again.")
+        );
+      }
+      // Do not clear cookies on transient DB/server errors.
+      return next(error);
     }
   }
 
@@ -197,21 +231,13 @@ class AuthController {
       });
       return res.redirect(authUrl);
     } catch (error) {
-      next(error instanceof ApiError ? error : new ApiError(500, error.message));
+      next(error);
     }
   }
 
   /**
    * GET /api/auth/github/connect-init
    * Protected endpoint (requires cookie auth). Returns the GitHub OAuth URL as JSON.
-   * The frontend then navigates to this URL — this avoids the Authorization header problem
-   * with plain browser navigations.
-   *
-   * Flow:
-   *   Frontend: GET /api/auth/github/connect-init  (axios, cookie sent automatically)
-   *   Server:   verifies cookie → builds state JWT with userId → returns { url }
-   *   Frontend: window.location.href = url
-   *   GitHub → GET /api/auth/github/callback → connects account → redirects to /account-center
    */
   static async startGithubConnect(req, res, next) {
     try {
@@ -222,7 +248,7 @@ class AuthController {
       });
       return res.status(200).json(ApiResponse.success("GitHub connect URL generated", { url }));
     } catch (error) {
-      next(error instanceof ApiError ? error : new ApiError(500, error.message));
+      next(error);
     }
   }
 
@@ -230,7 +256,7 @@ class AuthController {
    * GET /api/auth/github/callback
    * GitHub redirects here after user authorizes the OAuth app.
    */
-  static async githubCallback(req, res, next) {
+  static async githubCallback(req, res, _next) {
     const fallbackBase = process.env.CLIENT_URL || "http://localhost:5173";
 
     try {
@@ -247,11 +273,14 @@ class AuthController {
       // Both modes redirect — connect redirects to account-center, login to callback page
       return res.redirect(result.redirectUrl);
     } catch (error) {
-      // Build a safe error redirect back to the login page
+      const isSafeClientError = error instanceof ApiError && error.statusCode < 500;
+      if (!isSafeClientError) {
+        console.error("[GitHub Callback Error]", error);
+      }
       const fallbackErrorRedirect = new URL("/login", fallbackBase);
       fallbackErrorRedirect.searchParams.set(
         "githubAuthError",
-        error?.message || "GitHub authentication failed"
+        isSafeClientError ? error.message : "GitHub authentication failed"
       );
       return res.redirect(fallbackErrorRedirect.toString());
     }
@@ -259,16 +288,41 @@ class AuthController {
 
   // ── Private Helpers ──────────────────────────────────────────────────────────
 
+  static #extractVerifiedUserIdForLogout(req) {
+    if (req.user?._id) {
+      return req.user._id;
+    }
+
+    const candidates = [
+      { token: req.cookies?.accessToken, verifier: verifyToken },
+      {
+        token: req.headers.authorization?.startsWith("Bearer ")
+          ? req.headers.authorization.split(" ")[1]
+          : null,
+        verifier: verifyToken
+      },
+      { token: req.cookies?.refreshToken, verifier: verifyRefreshToken }
+    ];
+
+    for (const { token, verifier } of candidates) {
+      if (!token) continue;
+      try {
+        const decoded = verifier(token, { ignoreExpiration: true });
+        const userId = decoded?.userId || decoded?.id || decoded?._id;
+        if (userId) return userId;
+      } catch {
+        // Ignore invalid/tampered tokens during best-effort logout
+      }
+    }
+
+    return null;
+  }
+
   /**
-   * Hashes the refresh token and stores it on the user document.
-   * Low bcrypt cost (4) is intentional — tokens are already long random strings,
-   * and we need this to be fast since it's called on every login.
-   *
-   * @param {string|ObjectId} userId
-   * @param {string} refreshToken - The raw refresh token JWT
+   * Stores the SHA-256 hash of the refresh token on the user document.
    */
   static async #persistRefreshToken(userId, refreshToken) {
-    const hash = await bcrypt.hash(refreshToken, 4);
+    const hash = hashRefreshToken(refreshToken);
     await User.findByIdAndUpdate(userId, {
       $set: { "security.refreshTokenHash": hash }
     });

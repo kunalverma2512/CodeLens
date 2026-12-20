@@ -34,9 +34,17 @@ class AuthRepository {
   static async updateUserPassword(email, hashedPassword) {
     return await User.findOneAndUpdate(
       { email },
-      { password: hashedPassword },
+      {
+        $set: { password: hashedPassword },
+        $unset: { "security.refreshTokenHash": "" },
+        $inc: { "security.tokenVersion": 1 }
+      },
       { new: true }
     );
+  }
+
+  static async deleteUserById(id) {
+    return await User.findByIdAndDelete(id);
   }
 
   static async updateUserGithubIdentity(userId, githubIdentity = {}) {
@@ -65,12 +73,30 @@ class AuthRepository {
     // Delete any existing OTPs for same email+purpose
     await Otp.deleteMany({ email, purpose });
     
-    const otpRecord = new Otp({ email, otp, purpose });
+    const otpRecord = new Otp({
+      email,
+      otp,
+      purpose,
+      attempts: 0,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000)
+    });
     return await otpRecord.save();
   }
 
   static async findOtp(email, purpose) {
     return await Otp.findOne({ email, purpose }).sort({ createdAt: -1 });
+  }
+
+  static async incrementOtpAttempts(otpId) {
+    return await Otp.findByIdAndUpdate(
+      otpId,
+      { $inc: { attempts: 1 } },
+      { new: true }
+    );
+  }
+
+  static async claimOtp(otpId) {
+    return await Otp.findOneAndDelete({ _id: otpId });
   }
 
   static async deleteOtp(email, purpose) {
