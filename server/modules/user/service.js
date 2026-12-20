@@ -73,7 +73,7 @@ class UserService {
       GithubData.deleteOne({ userId }),
       ApexConversation.deleteMany({ user: userId }),
       ContestReminder.deleteMany({ user: userId }),
-      existingUser.email ? Otp.deleteMany({ email: existingUser.email }) : Promise.resolve()
+      existingUser.email ? Otp.deleteMany({ email: { $eq: String(existingUser.email) } }) : Promise.resolve()
     ]);
 
     const user = await UserRepository.deleteUser(userId);

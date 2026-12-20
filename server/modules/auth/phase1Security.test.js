@@ -1,7 +1,9 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import User from "../../models/User.js";
+import Otp from "../../models/Otp.js";
 import ApiError from "../../utils/ApiError.js";
+import AuthRepository from "./repository.js";
 import {
   generateAccessToken,
   generateRefreshToken,
@@ -314,5 +316,45 @@ describe("Phase 1 — errorHandler & OTP helper", () => {
       const otp = generateOTP();
       assert.match(otp, /^\d{6}$/);
     }
+  });
+});
+
+describe("Phase 1 — AuthRepository NoSQL query guards", () => {
+  const origFindOne = User.findOne;
+  const origOtpFindOne = Otp.findOne;
+
+  afterEach(() => {
+    User.findOne = origFindOne;
+    Otp.findOne = origOtpFindOne;
+  });
+
+  it("rejects non-string operator objects and wraps valid string filters with $eq", async () => {
+    await assert.rejects(
+      () => AuthRepository.findUserByEmail({ $ne: null }),
+      (err) => err instanceof ApiError && err.statusCode === 400
+    );
+    await assert.rejects(
+      () => AuthRepository.findOtp({ $gt: "" }, "signup"),
+      (err) => err instanceof ApiError && err.statusCode === 400
+    );
+
+    let capturedUserFilter = null;
+    User.findOne = (filter) => {
+      capturedUserFilter = filter;
+      return { select: async () => null };
+    };
+    await AuthRepository.findUserByEmail("alice@example.com");
+    assert.deepEqual(capturedUserFilter, { email: { $eq: "alice@example.com" } });
+
+    let capturedOtpFilter = null;
+    Otp.findOne = (filter) => {
+      capturedOtpFilter = filter;
+      return { sort: async () => null };
+    };
+    await AuthRepository.findOtp("alice@example.com", "signup");
+    assert.deepEqual(capturedOtpFilter, {
+      email: { $eq: "alice@example.com" },
+      purpose: { $eq: "signup" },
+    });
   });
 });
