@@ -168,6 +168,8 @@ export const startContestSyncJob = async () => {
     syncFn: () => ContestService.syncCodeforcesContests(),
   });
 
-  await runSync();
   cron.schedule("0 * * * *", runSync);
+  runSync().catch((err) =>
+    console.error("[Contest Sync] Initial startup sync failed:", err.message)
+  );
 };

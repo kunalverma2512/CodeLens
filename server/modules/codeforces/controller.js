@@ -1,5 +1,4 @@
 import ApiResponse from "../../utils/ApiResponse.js";
-import ApiError from "../../utils/ApiError.js";
 import CodeforcesService from "./service.js";
 
 class CodeforcesController {
@@ -16,7 +15,7 @@ class CodeforcesController {
       );
       res.status(200).json(ApiResponse.success(result.message, result));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -33,7 +32,7 @@ class CodeforcesController {
       );
       res.status(200).json(ApiResponse.success(result.message, result));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -46,7 +45,7 @@ class CodeforcesController {
       const result = await CodeforcesService.getProfile(req.user._id);
       res.status(200).json(ApiResponse.success("Codeforces profile fetched.", result));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -59,7 +58,7 @@ class CodeforcesController {
       const history = await CodeforcesService.getRatingHistory(req.user._id);
       res.status(200).json(ApiResponse.success("Rating history fetched.", history));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -76,7 +75,7 @@ class CodeforcesController {
       );
       res.status(200).json(ApiResponse.success("Recent submissions fetched.", submissions));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -89,7 +88,7 @@ class CodeforcesController {
       const result = await CodeforcesService.refreshData(req.user._id);
       res.status(200).json(ApiResponse.success(result.message));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -102,7 +101,7 @@ class CodeforcesController {
       const result = await CodeforcesService.disconnect(req.user._id);
       res.status(200).json(ApiResponse.success(result.message));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -115,7 +114,7 @@ class CodeforcesController {
       const summary = await CodeforcesService.getDashboardSummary(req.user._id);
       res.status(200).json(ApiResponse.success("Dashboard summary fetched.", summary));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 }

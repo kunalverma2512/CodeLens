@@ -1,5 +1,6 @@
 import UserService from "./service.js";
 import ApiResponse from "../../utils/ApiResponse.js";
+import { clearAuthCookies } from "../../utils/tokenHelper.js";
 
 class UserController {
   static async getProfile(req, res, next) {
@@ -31,6 +32,7 @@ class UserController {
     try {
       const userId = req.user._id;
       await UserService.deleteAccount(userId);
+      clearAuthCookies(res);
       return res.status(200).json(
         ApiResponse.success("Account deleted successfully")
       );

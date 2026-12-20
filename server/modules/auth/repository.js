@@ -1,5 +1,6 @@
 import User from "../../models/User.js";
 import Otp from "../../models/Otp.js";
+import ApiError from "../../utils/ApiError.js";
 
 class AuthRepository {
   static async createUser(userData) {
@@ -8,11 +9,17 @@ class AuthRepository {
   }
 
   static async findUserByEmail(email) {
-    return await User.findOne({ email }).select("+password");
+    if (typeof email !== "string") {
+      throw new ApiError(400, "Invalid email");
+    }
+    return await User.findOne({ email: { $eq: String(email) } }).select("+password");
   }
 
   static async findUserByEmailWithoutPassword(email) {
-    return await User.findOne({ email });
+    if (typeof email !== "string") {
+      throw new ApiError(400, "Invalid email");
+    }
+    return await User.findOne({ email: { $eq: String(email) } });
   }
 
   static async findUserById(id) {
@@ -20,23 +27,40 @@ class AuthRepository {
   }
 
   static async findUserByGithubId(githubId) {
-    return await User.findOne({ "oauth.github.id": githubId });
+    if (typeof githubId !== "string") {
+      throw new ApiError(400, "Invalid GitHub ID");
+    }
+    return await User.findOne({ "oauth.github.id": { $eq: String(githubId) } });
   }
 
   static async updateUserVerification(email) {
+    if (typeof email !== "string") {
+      throw new ApiError(400, "Invalid email");
+    }
     return await User.findOneAndUpdate(
-      { email },
+      { email: { $eq: String(email) } },
       { isVerified: true },
       { new: true }
     );
   }
 
   static async updateUserPassword(email, hashedPassword) {
+    if (typeof email !== "string") {
+      throw new ApiError(400, "Invalid email");
+    }
     return await User.findOneAndUpdate(
-      { email },
-      { password: hashedPassword },
+      { email: { $eq: String(email) } },
+      {
+        $set: { password: hashedPassword },
+        $unset: { "security.refreshTokenHash": "" },
+        $inc: { "security.tokenVersion": 1 }
+      },
       { new: true }
     );
+  }
+
+  static async deleteUserById(id) {
+    return await User.findByIdAndDelete(id);
   }
 
   static async updateUserGithubIdentity(userId, githubIdentity = {}) {
@@ -62,19 +86,55 @@ class AuthRepository {
   }
 
   static async createOtp({ email, otp, purpose }) {
+    if (typeof email !== "string" || typeof purpose !== "string") {
+      throw new ApiError(400, "Invalid OTP parameters");
+    }
+    const safeEmail = String(email);
+    const safePurpose = String(purpose);
+
     // Delete any existing OTPs for same email+purpose
-    await Otp.deleteMany({ email, purpose });
+    await Otp.deleteMany({ email: { $eq: safeEmail }, purpose: { $eq: safePurpose } });
     
-    const otpRecord = new Otp({ email, otp, purpose });
+    const otpRecord = new Otp({
+      email: safeEmail,
+      otp,
+      purpose: safePurpose,
+      attempts: 0,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000)
+    });
     return await otpRecord.save();
   }
 
   static async findOtp(email, purpose) {
-    return await Otp.findOne({ email, purpose }).sort({ createdAt: -1 });
+    if (typeof email !== "string" || typeof purpose !== "string") {
+      throw new ApiError(400, "Invalid OTP parameters");
+    }
+    return await Otp.findOne({
+      email: { $eq: String(email) },
+      purpose: { $eq: String(purpose) }
+    }).sort({ createdAt: -1 });
+  }
+
+  static async incrementOtpAttempts(otpId) {
+    return await Otp.findByIdAndUpdate(
+      otpId,
+      { $inc: { attempts: 1 } },
+      { new: true }
+    );
+  }
+
+  static async claimOtp(otpId) {
+    return await Otp.findOneAndDelete({ _id: otpId });
   }
 
   static async deleteOtp(email, purpose) {
-    return await Otp.deleteMany({ email, purpose });
+    if (typeof email !== "string" || typeof purpose !== "string") {
+      throw new ApiError(400, "Invalid OTP parameters");
+    }
+    return await Otp.deleteMany({
+      email: { $eq: String(email) },
+      purpose: { $eq: String(purpose) }
+    });
   }
 }
 

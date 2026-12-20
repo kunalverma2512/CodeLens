@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from "cors";
+import helmet from "helmet";
 import cookieParser from "cookie-parser";
+import ApiError from "./utils/ApiError.js";
 import errorHandler from "./middlewares/errorHandler.js";
 import authRoutes from "./modules/auth/routes.js";
 import userRoutes from "./modules/user/routes.js";
@@ -11,38 +13,79 @@ import contestRoutes from "./modules/contests/routes.js";
 import { globalLimiter, apiLimiter } from "./middlewares/rateLimiter.js";
 
 const app = express();
+app.disable("x-powered-by");
 
-// ── Trust Proxy (REQUIRED for Render deployment) ──────────────────────────────
-// Render sits behind a reverse proxy. Without this, express-rate-limit sees
-// the proxy's IP for every user — meaning the first user to hit the rate limit
-// blocks EVERYONE. This tells Express to trust the X-Forwarded-For header from
-// Render's proxy layer so each real client IP is identified separately.
-app.set("trust proxy", 1);
+// ── Security Headers ──────────────────────────────────────────────────────────
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" }
+  })
+);
+
+// ── Trust Proxy (env-driven; defaults to 1 hop in production for Render) ──────
+const trustProxySetting =
+  process.env.TRUST_PROXY_HOPS !== undefined && process.env.TRUST_PROXY_HOPS !== ""
+    ? Number(process.env.TRUST_PROXY_HOPS)
+    : process.env.NODE_ENV === "production"
+      ? 1
+      : false;
+app.set("trust proxy", Number.isFinite(trustProxySetting) ? trustProxySetting : false);
 
 // ── Allowed CORS origins ──────────────────────────────────────────────────────
-// CLIENT_URL must be your live Vercel URL in production, e.g. https://codelens.vercel.app
+const normalizeOrigin = (url) => (typeof url === "string" ? url.trim().replace(/\/+$/, "") : "");
 const allowedOrigins = [
-  process.env.CLIENT_URL,
-  // Allow localhost in non-production for local development to keep working
+  normalizeOrigin(process.env.CLIENT_URL),
   ...(process.env.NODE_ENV !== "production" ? ["http://localhost:5173"] : [])
 ].filter(Boolean);
 
 const corsOptions = {
   origin: function (origin, callback) {
     // Allow requests with no origin (curl, Postman, server-to-server)
-    if (!origin || allowedOrigins.includes(origin)) {
+    if (!origin || allowedOrigins.includes(normalizeOrigin(origin))) {
       callback(null, true);
     } else {
-      callback(new Error(`CORS blocked for origin: ${origin}`));
+      callback(new ApiError(403, "CORS origin not allowed"));
     }
   },
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
   credentials: true,             // Required for cookies to be sent cross-origin
-  allowedHeaders: ["Content-Type", "Authorization", "x-csrf-token"]
+  allowedHeaders: ["Content-Type", "Authorization", "x-csrf-token"],
+  exposedHeaders: ["RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"]
 };
 
 app.use(cors(corsOptions));
-app.use(express.json());
+app.use(express.json({ limit: "32kb" }));
+
+// ── NoSQL Operator Key Guard (read-only traversal for Express 5) ──────────────
+const hasUnsafeKey = (value, seen = new WeakSet()) => {
+  if (!value || typeof value !== "object") return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    return value.some((item) => hasUnsafeKey(item, seen));
+  }
+
+  for (const key of Object.keys(value)) {
+    if (key.startsWith("$") || key.includes(".")) {
+      return true;
+    }
+    if (hasUnsafeKey(value[key], seen)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+app.use((req, res, next) => {
+  if (hasUnsafeKey(req.body) || hasUnsafeKey(req.params) || hasUnsafeKey(req.query)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid input payload."
+    });
+  }
+  next();
+});
 
 // Apply global rate limiter to all requests
 app.use(globalLimiter);

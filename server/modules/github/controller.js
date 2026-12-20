@@ -1,5 +1,4 @@
 import GitHubService from "./service.js";
-import ApiError from "../../utils/ApiError.js";
 import ApiResponse from "../../utils/ApiResponse.js";
 
 class GitHubController {
@@ -8,7 +7,7 @@ class GitHubController {
       const data = await GitHubService.getDashboard(req.user._id);
       res.status(200).json(ApiResponse.success("GitHub dashboard loaded", data));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -17,7 +16,7 @@ class GitHubController {
       const data = await GitHubService.syncDashboard(req.user._id);
       res.status(200).json(ApiResponse.success("GitHub dashboard synced successfully", data));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -26,7 +25,7 @@ class GitHubController {
       const data = await GitHubService.getProfile(req.user._id);
       res.status(200).json(ApiResponse.success("GitHub profile loaded", data));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -35,7 +34,7 @@ class GitHubController {
       const data = await GitHubService.getRepositories(req.user._id);
       res.status(200).json(ApiResponse.success("Repositories loaded", data));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -44,7 +43,7 @@ class GitHubController {
       const data = await GitHubService.getContributions(req.user._id);
       res.status(200).json(ApiResponse.success("Contributions loaded", data));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
@@ -53,7 +52,7 @@ class GitHubController {
       const data = await GitHubService.getActivity(req.user._id);
       res.status(200).json(ApiResponse.success("Activity loaded", data));
     } catch (err) {
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 }

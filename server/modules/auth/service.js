@@ -13,6 +13,12 @@ const GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_USER_URL = "https://api.github.com/user";
 const GITHUB_USER_EMAILS_URL = "https://api.github.com/user/emails";
 const GITHUB_SCOPE = "read:user user:email";
+const MAX_OTP_ATTEMPTS = 5;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const UNIFORM_OTP_MESSAGE = "If an eligible account exists, a verification code has been sent.";
+const UNIFORM_RESET_MESSAGE = "If an eligible account exists, a password reset code has been sent.";
+// Precomputed dummy hash (cost 10) for timing-consistent login checks
+const DUMMY_PASSWORD_HASH = "$2b$10$CwTycUXWue0Thq9StjUM0uJ8u1q7oA4p4T5i0rZ9C0lW7mG2pF9qC";
 
 class AuthService {
   // ── Registration ────────────────────────────────────────────────────────────
@@ -35,8 +41,14 @@ class AuthService {
     const plainOtp = generateOTP();
     const hashedOtp = await bcrypt.hash(plainOtp, 4);
 
-    await AuthRepository.createOtp({ email, otp: hashedOtp, purpose: "signup" });
-    await sendVerificationOTP(email, plainOtp);
+    try {
+      await AuthRepository.createOtp({ email, otp: hashedOtp, purpose: "signup" });
+      await sendVerificationOTP(email, plainOtp);
+    } catch (error) {
+      await AuthRepository.deleteOtp(email, "signup").catch(() => {});
+      await AuthRepository.deleteUserById(user._id).catch(() => {});
+      throw error;
+    }
 
     return {
       message: "Registration successful. Please check your email for OTP verification.",
@@ -52,13 +64,32 @@ class AuthService {
       throw new ApiError(400, "OTP expired or not found");
     }
 
+    if (otpRecord.expiresAt && new Date() > otpRecord.expiresAt) {
+      await AuthRepository.deleteOtp(email, "signup");
+      throw new ApiError(400, "OTP expired or not found");
+    }
+
+    if ((otpRecord.attempts || 0) >= MAX_OTP_ATTEMPTS) {
+      await AuthRepository.deleteOtp(email, "signup");
+      throw new ApiError(429, "Too many invalid OTP attempts. Please request a new code.");
+    }
+
     const isValidOtp = await bcrypt.compare(otp, otpRecord.otp);
     if (!isValidOtp) {
+      const updated = await AuthRepository.incrementOtpAttempts(otpRecord._id);
+      if (updated && updated.attempts >= MAX_OTP_ATTEMPTS) {
+        await AuthRepository.deleteOtp(email, "signup");
+        throw new ApiError(429, "Too many invalid OTP attempts. Please request a new code.");
+      }
       throw new ApiError(400, "Invalid OTP");
     }
 
+    const claimed = await AuthRepository.claimOtp(otpRecord._id);
+    if (!claimed) {
+      throw new ApiError(400, "OTP expired or not found");
+    }
+
     await AuthRepository.updateUserVerification(email);
-    await AuthRepository.deleteOtp(email, "signup");
 
     const user = await AuthRepository.findUserByEmailWithoutPassword(email);
     const { accessToken, refreshToken } = this.#generateTokenPair(user);
@@ -75,15 +106,9 @@ class AuthService {
 
   static async login({ email, password }) {
     const user = await AuthRepository.findUserByEmail(email);
-    if (!user) {
+    if (!user || user.authProvider === "github") {
+      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
       throw new ApiError(401, "Invalid credentials");
-    }
-
-    // GitHub-only accounts have a random password the user doesn't know.
-    // Checking authProvider alone is correct — they always have a hashed password,
-    // so !user.password would always be false and the guard would never fire.
-    if (user.authProvider === "github") {
-      throw new ApiError(401, "This account was created with GitHub. Please use 'Continue with GitHub' to sign in.");
     }
 
     const isValidPassword = await bcrypt.compare(password, user.password);
@@ -112,20 +137,13 @@ class AuthService {
 
   static async forgotPassword({ email }) {
     const user = await AuthRepository.findUserByEmailWithoutPassword(email);
-    if (!user) {
-      throw new ApiError(404, "User not found");
+    if (!user || !user.isVerified || user.authProvider === "github") {
+      return { message: UNIFORM_RESET_MESSAGE };
     }
 
-    // Forgot password is only meaningful for users who have completed
-    // email verification. An unverified user should complete their signup
-    // first — they have an OTP flow for that, not a password reset flow.
-    if (!user.isVerified) {
-      throw new ApiError(403, "Please verify your email before resetting your password. Check your inbox for the original verification code or request a new one.");
-    }
-
-    // GitHub-only accounts have no password to reset.
-    if (user.authProvider === "github") {
-      throw new ApiError(400, "This account uses GitHub login. Password reset is not available.");
+    const existingOtp = await AuthRepository.findOtp(email, "forgot-password");
+    if (existingOtp && Date.now() - existingOtp.createdAt.getTime() < OTP_RESEND_COOLDOWN_MS) {
+      throw new ApiError(429, "Please wait 60 seconds before requesting another code.");
     }
 
     const plainOtp = generateOTP();
@@ -134,7 +152,7 @@ class AuthService {
     await AuthRepository.createOtp({ email, otp: hashedOtp, purpose: "forgot-password" });
     await sendPasswordResetOTP(email, plainOtp);
 
-    return { message: "Password reset OTP sent to your email" };
+    return { message: UNIFORM_RESET_MESSAGE };
   }
 
 
@@ -144,14 +162,33 @@ class AuthService {
       throw new ApiError(400, "Invalid or expired OTP");
     }
 
+    if (otpRecord.expiresAt && new Date() > otpRecord.expiresAt) {
+      await AuthRepository.deleteOtp(email, "forgot-password");
+      throw new ApiError(400, "Invalid or expired OTP");
+    }
+
+    if ((otpRecord.attempts || 0) >= MAX_OTP_ATTEMPTS) {
+      await AuthRepository.deleteOtp(email, "forgot-password");
+      throw new ApiError(429, "Too many invalid OTP attempts. Please request a new code.");
+    }
+
     const isValidOtp = await bcrypt.compare(otp, otpRecord.otp);
     if (!isValidOtp) {
+      const updated = await AuthRepository.incrementOtpAttempts(otpRecord._id);
+      if (updated && updated.attempts >= MAX_OTP_ATTEMPTS) {
+        await AuthRepository.deleteOtp(email, "forgot-password");
+        throw new ApiError(429, "Too many invalid OTP attempts. Please request a new code.");
+      }
+      throw new ApiError(400, "Invalid or expired OTP");
+    }
+
+    const claimed = await AuthRepository.claimOtp(otpRecord._id);
+    if (!claimed) {
       throw new ApiError(400, "Invalid or expired OTP");
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     await AuthRepository.updateUserPassword(email, hashedPassword);
-    await AuthRepository.deleteOtp(email, "forgot-password");
 
     return { message: "Password reset successful" };
   }
@@ -159,16 +196,24 @@ class AuthService {
   // ── Resend OTP ───────────────────────────────────────────────────────────────
 
   static async resendOtp({ email, purpose }) {
+    const uniformMessage = purpose === "signup" ? UNIFORM_OTP_MESSAGE : UNIFORM_RESET_MESSAGE;
     const user = await AuthRepository.findUserByEmailWithoutPassword(email);
     if (!user) {
-      throw new ApiError(404, "User not found");
+      return { message: uniformMessage };
     }
 
     if (purpose === "signup" && user.isVerified) {
-      throw new ApiError(400, "Already verified");
+      return { message: uniformMessage };
     }
 
-    await AuthRepository.deleteOtp(email, purpose);
+    if (purpose === "forgot-password" && (!user.isVerified || user.authProvider === "github")) {
+      return { message: uniformMessage };
+    }
+
+    const existingOtp = await AuthRepository.findOtp(email, purpose);
+    if (existingOtp && Date.now() - existingOtp.createdAt.getTime() < OTP_RESEND_COOLDOWN_MS) {
+      throw new ApiError(429, "Please wait 60 seconds before requesting another code.");
+    }
 
     const plainOtp = generateOTP();
     const hashedOtp = await bcrypt.hash(plainOtp, 4);
@@ -181,7 +226,7 @@ class AuthService {
       await sendPasswordResetOTP(email, plainOtp);
     }
 
-    return { message: "OTP resent successfully" };
+    return { message: uniformMessage };
   }
 
   // ── GitHub OAuth — Start ─────────────────────────────────────────────────────
@@ -292,7 +337,8 @@ class AuthService {
     const payload = {
       userId: user._id,
       email: user.email,
-      role: user.role
+      role: user.role,
+      tv: user.security?.tokenVersion ?? 0
     };
     return {
       accessToken: generateAccessToken(payload),

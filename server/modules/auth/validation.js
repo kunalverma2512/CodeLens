@@ -1,33 +1,40 @@
 import { z } from "zod";
 
+const emailField = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254, "Email address is too long")
+  .email("Invalid email address");
+
 export const registerSchema = z.object({
-  name: z.string().min(2, "Name must be at least 2 characters"),
-  email: z.string().email("Invalid email address"),
-  password: z.string().min(6, "Password must be at least 6 characters")
+  name: z.string().trim().min(2, "Name must be at least 2 characters").max(100, "Name is too long"),
+  email: emailField,
+  password: z.string().min(6, "Password must be at least 6 characters").max(128, "Password is too long")
 });
 
 export const loginSchema = z.object({
-  email: z.string().email("Invalid email address"),
-  password: z.string().min(1, "Password is required")
+  email: emailField,
+  password: z.string().min(1, "Password is required").max(128, "Password is too long")
 });
 
 export const verifyOtpSchema = z.object({
-  email: z.string().email("Invalid email address"),
-  otp: z.string().length(6, "OTP must be 6 digits")
+  email: emailField,
+  otp: z.string().trim().length(6, "OTP must be 6 digits")
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().email("Invalid email address")
+  email: emailField
 });
 
 export const resetPasswordSchema = z.object({
-  email: z.string().email("Invalid email address"),
-  otp: z.string().length(6, "OTP must be 6 digits"),
-  newPassword: z.string().min(6, "Password must be at least 6 characters")
+  email: emailField,
+  otp: z.string().trim().length(6, "OTP must be 6 digits"),
+  newPassword: z.string().min(6, "Password must be at least 6 characters").max(128, "Password is too long")
 });
 
 export const resendOtpSchema = z.object({
-  email: z.string().email("Invalid email address"),
+  email: emailField,
   purpose: z.enum(["signup", "forgot-password"])
 });
 
@@ -45,7 +52,7 @@ export const validate = (schema) => {
     const result = schema.safeParse(req.body);
     
     if (!result.success) {
-      const errors = result.error.errors.map(err => ({
+      const errors = result.error.issues.map(err => ({
         field: err.path.join("."),
         message: err.message
       }));
@@ -57,6 +64,7 @@ export const validate = (schema) => {
       });
     }
     
+    req.body = result.data;
     req.validatedData = result.data;
     next();
   };
@@ -67,7 +75,7 @@ export const validateQuery = (schema) => {
     const result = schema.safeParse(req.query);
 
     if (!result.success) {
-      const errors = result.error.errors.map(err => ({
+      const errors = result.error.issues.map(err => ({
         field: err.path.join("."),
         message: err.message
       }));
