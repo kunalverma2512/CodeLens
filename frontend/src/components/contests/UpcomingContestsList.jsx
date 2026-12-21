@@ -82,16 +82,6 @@ export default function UpcomingContestsList({ compact = false, limit = 3 }) {
     );
   }
 
-  if (!visibleContests.length) {
-    return (
-      <div className="border-4 border-black bg-white p-6 text-center">
-        <p className="font-black uppercase tracking-widest text-sm text-gray-500">
-          No upcoming Codeforces contests scheduled right now.
-        </p>
-      </div>
-    );
-  }
-
   return (
     <div>
       {!compact && (
@@ -118,14 +108,23 @@ export default function UpcomingContestsList({ compact = false, limit = 3 }) {
         </p>
       )}
 
-      <div
-        className={
-          compact
-            ? "grid grid-cols-1 sm:grid-cols-3 gap-4"
-            : "grid grid-cols-1 lg:grid-cols-2 gap-6"
-        }
-      >
-        {visibleContests.map((contest) => (
+      {!visibleContests.length ? (
+        <div className="border-4 border-black bg-white p-6 text-center">
+          <p className="font-black uppercase tracking-widest text-sm text-gray-500">
+            {division === "all"
+              ? "No upcoming Codeforces contests scheduled right now."
+              : `No upcoming ${division} contests scheduled right now.`}
+          </p>
+        </div>
+      ) : (
+        <div
+          className={
+            compact
+              ? "grid grid-cols-1 sm:grid-cols-3 gap-4"
+              : "grid grid-cols-1 lg:grid-cols-2 gap-6"
+          }
+        >
+          {visibleContests.map((contest) => (
           <div
             key={contest.contestId}
             className={`flex flex-col border-4 border-black bg-white ${
@@ -201,7 +200,8 @@ export default function UpcomingContestsList({ compact = false, limit = 3 }) {
             </button>
           </div>
         ))}
-      </div>
+        </div>
+      )}
 
       {compact && (
         <Link

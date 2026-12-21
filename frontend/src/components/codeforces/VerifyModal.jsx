@@ -22,14 +22,18 @@ export default function VerifyModal({
   initiateConnect,
   verifyConnect,
   verificationCode,
+  pendingHandle,
+  isPending = false,
   connectLoading,
   connectError,
 }) {
   const [handle, setHandle] = useState("");
-  const [step, setStep] = useState(1); // 1 = enter handle, 2 = set surname
+  const [stepOverride, setStepOverride] = useState(null);
   const [localError, setLocalError] = useState("");
 
   if (!isOpen) return null;
+
+  const step = stepOverride ?? (isPending && verificationCode ? 2 : 1);
 
   const handleInitiate = async () => {
     if (!handle.trim()) {
@@ -39,7 +43,7 @@ export default function VerifyModal({
     setLocalError("");
     try {
       await initiateConnect(handle.trim());
-      setStep(2);
+      setStepOverride(2);
     } catch (err) {
       setLocalError(err.message);
     }
@@ -49,7 +53,7 @@ export default function VerifyModal({
     setLocalError("");
     try {
       await verifyConnect();
-      setStep(1);
+      setStepOverride(null);
       setHandle("");
       onClose();
     } catch (err) {
@@ -149,6 +153,11 @@ export default function VerifyModal({
 
               {/* Code display */}
               <div className="border-[4px] border-black bg-black text-white px-8 py-6 text-center">
+                {pendingHandle && (
+                  <p className="text-xs font-black uppercase tracking-widest text-gray-300 mb-2">
+                    Pending Handle: {pendingHandle}
+                  </p>
+                )}
                 <p className="text-xs font-black uppercase tracking-widest text-gray-400 mb-2">
                   Your Verification Code
                 </p>
@@ -162,7 +171,7 @@ export default function VerifyModal({
 
               <div className="flex gap-4">
                 <button
-                  onClick={() => { setStep(1); setLocalError(""); }}
+                  onClick={() => { setStepOverride(1); setLocalError(""); }}
                   className="flex-1 px-6 py-4 border-[4px] border-black bg-white font-black uppercase tracking-widest hover:bg-gray-100 transition-colors"
                 >
                   ← Back

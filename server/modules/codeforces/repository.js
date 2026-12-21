@@ -2,6 +2,17 @@ import CodeforcesProfile from "../../models/CodeforcesProfile.js";
 import CodeforcesSubmission from "../../models/CodeforcesSubmission.js";
 import CodeforcesRatingHistory from "../../models/CodeforcesRatingHistory.js";
 import User from "../../models/User.js";
+import ApiError from "../../utils/ApiError.js";
+
+const BULK_BATCH_SIZE = 500;
+const SYNC_LOCK_STALE_MS = 10 * 60 * 1000;
+
+const executeBatchedBulkWrite = async (model, ops) => {
+  for (let i = 0; i < ops.length; i += BULK_BATCH_SIZE) {
+    const chunk = ops.slice(i, i + BULK_BATCH_SIZE);
+    await model.bulkWrite(chunk, { ordered: false });
+  }
+};
 
 class CodeforcesRepository {
   // ── Profile ─────────────────────────────────────────────────────────────
@@ -10,8 +21,25 @@ class CodeforcesRepository {
     return CodeforcesProfile.findOne({ user: userId });
   }
 
+  static async findVerifiedProfileByUserId(userId) {
+    return CodeforcesProfile.findOne({ user: userId, isVerified: true });
+  }
+
   static async findProfileByHandle(handle) {
-    return CodeforcesProfile.findOne({ handle: handle.toLowerCase() });
+    if (typeof handle !== "string") {
+      throw new ApiError(400, "Invalid Codeforces handle.");
+    }
+    return CodeforcesProfile.findOne({ handle: { $eq: String(handle).toLowerCase() } });
+  }
+
+  static async findVerifiedProfileByHandle(handle) {
+    if (typeof handle !== "string") {
+      throw new ApiError(400, "Invalid Codeforces handle.");
+    }
+    return CodeforcesProfile.findOne({
+      handle: { $eq: String(handle).toLowerCase() },
+      isVerified: true,
+    });
   }
 
   static async upsertProfile(userId, data) {
@@ -22,17 +50,51 @@ class CodeforcesRepository {
     );
   }
 
+  // Updates ONLY an existing verified profile — never resurrects a disconnected account.
+  static async updateVerifiedProfile(userId, data) {
+    return CodeforcesProfile.findOneAndUpdate(
+      { user: userId, isVerified: true },
+      { $set: data },
+      { new: true, runValidators: true }
+    );
+  }
+
+  static async acquireSyncLock(userId, staleAfterMs = SYNC_LOCK_STALE_MS) {
+    const now = new Date();
+    const staleCutoff = new Date(now.getTime() - staleAfterMs);
+    return CodeforcesProfile.findOneAndUpdate(
+      {
+        user: userId,
+        isVerified: true,
+        $or: [
+          { syncStatus: { $ne: "syncing" } },
+          { syncStartedAt: { $lt: staleCutoff } },
+          { syncStartedAt: null },
+        ],
+      },
+      {
+        $set: {
+          syncStatus: "syncing",
+          syncStartedAt: now,
+          syncError: null,
+        },
+      },
+      { new: true }
+    );
+  }
+
   static async deleteProfileByUserId(userId) {
     return CodeforcesProfile.findOneAndDelete({ user: userId });
   }
 
   static async updateSyncStatus(userId, status, error = null) {
     return CodeforcesProfile.findOneAndUpdate(
-      { user: userId },
+      { user: userId, isVerified: true },
       {
         $set: {
           syncStatus: status,
           syncError: error,
+          syncStartedAt: status === "syncing" ? new Date() : null,
           ...(status === "success" ? { lastSyncedAt: new Date() } : {}),
         },
       }
@@ -45,12 +107,12 @@ class CodeforcesRepository {
     if (!submissions.length) return;
     const ops = submissions.map((s) => ({
       updateOne: {
-        filter: { submissionId: s.submissionId },
-        update: { $setOnInsert: s },
+        filter: { user: s.user, submissionId: s.submissionId },
+        update: { $set: s },
         upsert: true,
       },
     }));
-    return CodeforcesSubmission.bulkWrite(ops, { ordered: false });
+    return executeBatchedBulkWrite(CodeforcesSubmission, ops);
   }
 
   static async getSubmissions(userId, options = {}) {
@@ -63,8 +125,14 @@ class CodeforcesRepository {
     } = options;
 
     const filter = { user: userId };
-    if (verdict) filter.verdict = verdict;
-    if (tag) filter["problem.tags"] = tag;
+    if (verdict) {
+      if (typeof verdict !== "string") throw new ApiError(400, "Invalid verdict filter.");
+      filter.verdict = { $eq: String(verdict) };
+    }
+    if (tag) {
+      if (typeof tag !== "string") throw new ApiError(400, "Invalid tag filter.");
+      filter["problem.tags"] = { $eq: String(tag) };
+    }
 
     return CodeforcesSubmission.find(filter)
       .sort(sort)
@@ -95,11 +163,11 @@ class CodeforcesRepository {
     const ops = records.map((r) => ({
       updateOne: {
         filter: { user: r.user, contestId: r.contestId },
-        update: { $setOnInsert: r },
+        update: { $set: r },
         upsert: true,
       },
     }));
-    return CodeforcesRatingHistory.bulkWrite(ops, { ordered: false });
+    return executeBatchedBulkWrite(CodeforcesRatingHistory, ops);
   }
 
   static async getRatingHistory(userId) {
@@ -115,9 +183,18 @@ class CodeforcesRepository {
   // ── User handles ──────────────────────────────────────────────────────────
 
   static async setUserCodeforcesHandle(userId, handle) {
+    if (typeof handle !== "string") {
+      throw new ApiError(400, "Invalid Codeforces handle.");
+    }
     return User.findByIdAndUpdate(
       userId,
-      { $set: { "handles.codeforces": handle } },
+      {
+        $set: {
+          "handles.codeforces": String(handle).toLowerCase(),
+          "dashboardSummary.content": null,
+          "dashboardSummary.lastGeneratedAt": null,
+        },
+      },
       { new: true }
     );
   }
@@ -125,7 +202,13 @@ class CodeforcesRepository {
   static async clearUserCodeforcesHandle(userId) {
     return User.findByIdAndUpdate(
       userId,
-      { $unset: { "handles.codeforces": "" } },
+      {
+        $unset: { "handles.codeforces": "" },
+        $set: {
+          "dashboardSummary.content": null,
+          "dashboardSummary.lastGeneratedAt": null,
+        },
+      },
       { new: true }
     );
   }

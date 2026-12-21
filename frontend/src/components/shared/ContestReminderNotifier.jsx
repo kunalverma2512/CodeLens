@@ -20,7 +20,7 @@ const REMINDER_WINDOW_MS = 15 * 60 * 1000; // toast fires when a contest starts 
 export default function ContestReminderNotifier() {
   const { isAuthenticated } = useAuth();
   const { reminders } = useReminders();
-  const [toast, setToast] = useState(null);
+  const [queue, setQueue] = useState([]);
   const shownThisSession = useRef(new Set());
   const channelRef = useRef(null);
 
@@ -29,7 +29,7 @@ export default function ContestReminderNotifier() {
     const unsubscribe = channelRef.current.onClaim((contestId) => {
       // Another tab already claimed this reminder — suppress it here too.
       shownThisSession.current.add(contestId);
-      setToast((current) => (current?.contestId === contestId ? null : current));
+      setQueue((current) => current.filter((item) => item.contestId !== contestId));
     });
     return unsubscribe;
   }, []);
@@ -38,22 +38,31 @@ export default function ContestReminderNotifier() {
     if (!isAuthenticated || !reminders.length) return;
 
     const now = Date.now();
-    const due = reminders.find((c) => {
+    const dueList = reminders.filter((c) => {
       if (c.notifiedAt) return false;
       if (shownThisSession.current.has(c.contestId)) return false;
       const msUntilStart = c.startTimeSeconds * 1000 - now;
       return msUntilStart > 0 && msUntilStart <= REMINDER_WINDOW_MS;
     });
 
-    if (due) {
+    if (!dueList.length) return;
+
+    const additions = dueList.map((due) => {
       shownThisSession.current.add(due.contestId);
       channelRef.current?.postClaim(due.contestId);
-      const minutesLeft = Math.max(1, Math.round((due.startTimeSeconds * 1000 - now) / 60000));
-      setToast({ ...due, minutesLeft });
       markReminderNotified(due.contestId).catch(() => {});
-    }
+      const minutesLeft = Math.max(1, Math.round((due.startTimeSeconds * 1000 - now) / 60000));
+      return { ...due, minutesLeft };
+    });
+
+    // Queue update runs asynchronously to satisfy react-hooks/set-state-in-effect
+    const timer = setTimeout(() => {
+      setQueue((prev) => [...prev, ...additions]);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [isAuthenticated, reminders]);
 
+  const toast = queue[0] || null;
   if (!toast) return null;
 
   const { minutesLeft } = toast;
@@ -72,7 +81,7 @@ export default function ContestReminderNotifier() {
           </p>
         </div>
         <button
-          onClick={() => setToast(null)}
+          onClick={() => setQueue((prev) => prev.slice(1))}
           aria-label="Dismiss"
           className="text-gray-400 hover:text-white transition-colors"
         >

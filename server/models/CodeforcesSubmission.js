@@ -14,7 +14,9 @@ const CodeforcesSubmissionSchema = new mongoose.Schema(
     },
 
     // ─── CF Submission Fields ─────────────────────────────────────────
-    submissionId: { type: Number, required: true, unique: true, index: true },
+    // Uniqueness is scoped per (user, submissionId) below because CF team submissions
+    // share the same submissionId across teammates.
+    submissionId: { type: Number, required: true },
     contestId: Number,
     creationTimeSeconds: { type: Number, required: true },
 
@@ -68,6 +70,8 @@ const CodeforcesSubmissionSchema = new mongoose.Schema(
   }
 );
 
+// Compound unique index: prevents duplicate submissions per user while allowing team submissions
+CodeforcesSubmissionSchema.index({ user: 1, submissionId: 1 }, { unique: true });
 // Compound index for efficient user+time sorted queries
 CodeforcesSubmissionSchema.index({ user: 1, creationTimeSeconds: -1 });
 // Index for tag-based analysis

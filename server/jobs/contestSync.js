@@ -2,6 +2,7 @@ import cron from "node-cron";
 import crypto from "node:crypto";
 import os from "node:os";
 import ContestService from "../modules/contests/service.js";
+import ContestRepository from "../modules/contests/repository.js";
 import SyncLock from "../models/SyncLock.js";
 
 const JOB_NAME = "contestSync";
@@ -65,10 +66,13 @@ export const acquireLock = async (jobName, ttlMs, ownerId) => {
 export const renewLock = async (jobName, ttlMs, ownerId) => {
   try {
     const now = new Date();
-    await SyncLock.updateOne(
+    const res = await SyncLock.updateOne(
       { jobName, ownerId },
       { lockedUntil: new Date(now.getTime() + ttlMs) }
     );
+    if (res && res.matchedCount === 0) {
+      console.warn(`[Contest Sync] Lock renewal matched 0 docs (${jobName}, owner ${ownerId}) — lease was lost.`);
+    }
   } catch (err) {
     console.warn(`[Contest Sync] Lock renewal failed (${jobName}):`, err.message);
   }
@@ -117,18 +121,32 @@ export const createRunSync = ({
       return { outcome: "skipped-running", runId };
     }
 
+    // Set in-flight flag BEFORE awaiting acquire() to close the async race window
+    isRunning = true;
     const ownerId = `${instanceId}:${runId}`;
-    const acquired = await acquire(jobName, ttlMs, ownerId);
+    let acquired;
+    try {
+      acquired = await acquire(jobName, ttlMs, ownerId);
+    } catch (err) {
+      isRunning = false;
+      throw err;
+    }
+
     if (!acquired) {
+      isRunning = false;
       console.log(`[Contest Sync] Skipped (run ${runId}) — another instance holds the lease.`);
       return { outcome: "skipped-locked", runId };
     }
 
-    isRunning = true;
     console.log(`[Contest Sync] Acquired lease (run ${runId}, owner ${ownerId}) — starting sync.`);
 
+    let renewing = false;
     const heartbeat = setInterval(() => {
-      renew(jobName, ttlMs, ownerId);
+      if (renewing) return;
+      renewing = true;
+      Promise.resolve(renew(jobName, ttlMs, ownerId)).finally(() => {
+        renewing = false;
+      });
     }, renewalIntervalMs);
 
     try {
@@ -165,7 +183,13 @@ export const startContestSyncJob = async () => {
     ttlMs: LOCK_TTL_MS,
     renewalIntervalMs: RENEWAL_INTERVAL_MS,
     instanceId: INSTANCE_ID,
-    syncFn: () => ContestService.syncCodeforcesContests(),
+    syncFn: async () => {
+      const result = await ContestService.syncCodeforcesContests();
+      await ContestRepository.pruneOldFinishedContests("codeforces", 20).catch((err) =>
+        console.warn("[Contest Sync] Failed to prune old finished contests:", err.message)
+      );
+      return result;
+    },
   });
 
   cron.schedule("0 * * * *", runSync);

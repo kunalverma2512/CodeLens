@@ -16,7 +16,9 @@ const CodeforcesProfileSchema = new mongoose.Schema(
     },
 
     // ─── Codeforces Identity ─────────────────────────────────────────
-    handle: { type: String, required: true, unique: true, trim: true, index: true },
+    // Uniqueness is enforced ONLY on verified profiles (partial unique index below)
+    // so unverified/expired attempts cannot permanently squat a real user's handle.
+    handle: { type: String, required: true, trim: true, lowercase: true },
     email: String,          // only if user made it public on CF
     vkId: String,
     openId: String,
@@ -89,8 +91,17 @@ const CodeforcesProfileSchema = new mongoose.Schema(
       // Solved by verdict
       byVerdict: { type: Map, of: Number, default: {} },
 
-      // Solved by language
-      byLanguage: { type: Map, of: Number, default: {} },
+      // Solved by language (array of { name, count } so dotted names like "Node.js" or "Python 3.8.10" work)
+      byLanguage: {
+        type: [
+          {
+            name: { type: String, required: true },
+            count: { type: Number, required: true },
+            _id: false,
+          },
+        ],
+        default: [],
+      },
 
       // Contest participation
       contestsParticipated: { type: Number, default: 0 },
@@ -107,6 +118,7 @@ const CodeforcesProfileSchema = new mongoose.Schema(
 
     // ─── Last Sync Metadata ──────────────────────────────────────────
     lastSyncedAt: { type: Date, default: null },
+    syncStartedAt: { type: Date, default: null },
     syncStatus: {
       type: String,
       enum: ["idle", "syncing", "success", "failed"],
@@ -115,6 +127,12 @@ const CodeforcesProfileSchema = new mongoose.Schema(
     syncError: { type: String, default: null },
   },
   { timestamps: true }
+);
+
+// Only verified profiles reserve a handle globally — unverified rows never squat handles.
+CodeforcesProfileSchema.index(
+  { handle: 1 },
+  { unique: true, partialFilterExpression: { isVerified: true } }
 );
 
 export default mongoose.model("CodeforcesProfile", CodeforcesProfileSchema);

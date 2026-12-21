@@ -101,6 +101,30 @@ class ContestRepository {
       contestId: { $in: staleContestIds.map((c) => c.contestId) },
     });
   }
+
+  static async removeCancelledContests(platform, contestIds) {
+    if (!contestIds.length) return;
+    await Promise.all([
+      Contest.deleteMany({ platform, contestId: { $in: contestIds } }),
+      ContestReminder.deleteMany({ platform, contestId: { $in: contestIds } }),
+    ]);
+  }
+
+  static async pruneOldFinishedContests(platform = "codeforces", keepCount = 20) {
+    const oldFinished = await Contest.find({ platform, phase: "FINISHED" })
+      .sort({ startTimeSeconds: -1 })
+      .skip(keepCount)
+      .select("contestId -_id")
+      .lean();
+
+    if (!oldFinished.length) return;
+
+    const oldIds = oldFinished.map((c) => c.contestId);
+    await Promise.all([
+      Contest.deleteMany({ platform, contestId: { $in: oldIds } }),
+      ContestReminder.deleteMany({ platform, contestId: { $in: oldIds } }),
+    ]);
+  }
 }
 
 export default ContestRepository;
