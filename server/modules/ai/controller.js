@@ -9,25 +9,24 @@ class AiController {
    */
   static async streamInsight(req, res, next) {
     try {
-      await AiService.streamInsight(req.user._id, res);
+      await AiService.streamInsight(req.user._id, req, res);
     } catch (err) {
-      // If headers already sent (SSE started), we can't send JSON error
       if (res.headersSent) {
         console.error("[AI Controller] Error after headers sent:", err.message);
         return;
       }
-      next(err instanceof ApiError ? err : new ApiError(500, err.message));
+      next(err);
     }
   }
 
   /**
    * GET /api/ai/dashboard-summary
-   * Fetches the cached dashboard summary or generates a new one.
+   * Fetches the cached dashboard summary (24h TTL) or generates a new one.
    */
   static async getDashboardSummary(req, res, next) {
     try {
       const summary = await AiService.getDashboardSummary(req.user._id);
-      res.json(new ApiResponse(200, "Dashboard summary retrieved successfully.", { summary }));
+      res.json(ApiResponse.success("Dashboard summary retrieved successfully.", { summary }));
     } catch (err) {
       next(err);
     }
@@ -44,9 +43,9 @@ class AiController {
   static async createConversation(req, res, next) {
     try {
       const conversation = await AiService.createConversation(req.user._id);
-      res.status(201).json(
-        new ApiResponse(201, "Conversation created successfully.", { conversation })
-      );
+      res
+        .status(201)
+        .json(ApiResponse.success("Conversation created successfully.", { conversation }));
     } catch (err) {
       next(err);
     }
@@ -59,9 +58,7 @@ class AiController {
   static async listConversations(req, res, next) {
     try {
       const conversations = await AiService.listConversations(req.user._id);
-      res.json(
-        new ApiResponse(200, "Conversations retrieved successfully.", { conversations })
-      );
+      res.json(ApiResponse.success("Conversations retrieved successfully.", { conversations }));
     } catch (err) {
       next(err);
     }
@@ -70,17 +67,12 @@ class AiController {
   /**
    * GET /api/ai/apex/conversations/:id
    * Loads a specific conversation's full message history.
-   * Returns 403 if the authenticated user doesn't own this conversation.
+   * Returns 404 if the conversation does not exist or belongs to another user.
    */
   static async loadConversation(req, res, next) {
     try {
-      const conversation = await AiService.loadConversation(
-        req.params.id,
-        req.user._id
-      );
-      res.json(
-        new ApiResponse(200, "Conversation loaded successfully.", { conversation })
-      );
+      const conversation = await AiService.loadConversation(req.params.id, req.user._id);
+      res.json(ApiResponse.success("Conversation loaded successfully.", { conversation }));
     } catch (err) {
       next(err);
     }
@@ -89,11 +81,10 @@ class AiController {
   /**
    * POST /api/ai/apex/conversations/:id/message
    * Sends a user message and streams APEX's response via SSE.
-   * Returns 400 if message body is missing or empty.
    */
   static async sendMessage(req, res, next) {
     try {
-      const { message } = req.body;
+      const message = req.body?.message;
 
       if (!message || typeof message !== "string" || !message.trim()) {
         return next(new ApiError(400, "Message body is required and must be a non-empty string."));
@@ -103,15 +94,8 @@ class AiController {
         return next(new ApiError(400, "Message is too long. Please keep it under 4000 characters."));
       }
 
-      // SSE streaming — AiService handles setting headers and ending the response
-      await AiService.sendMessage(
-        req.params.id,
-        req.user._id,
-        message.trim(),
-        res
-      );
+      await AiService.sendMessage(req.params.id, req.user._id, message.trim(), req, res);
     } catch (err) {
-      // If SSE headers already sent, we cannot send a JSON error response
       if (res.headersSent) {
         console.error("[APEX Controller] Error after SSE headers sent:", err.message);
         return;
@@ -123,14 +107,12 @@ class AiController {
   /**
    * DELETE /api/ai/apex/conversations/:id
    * Soft-deletes a conversation.
-   * Returns 403 if the authenticated user doesn't own this conversation.
+   * Returns 404 if the conversation does not exist or belongs to another user.
    */
   static async deleteConversation(req, res, next) {
     try {
       await AiService.deleteConversation(req.params.id, req.user._id);
-      res.json(
-        new ApiResponse(200, "Conversation deleted successfully.", { deleted: true })
-      );
+      res.json(ApiResponse.success("Conversation deleted successfully.", { deleted: true }));
     } catch (err) {
       next(err);
     }
@@ -138,4 +120,3 @@ class AiController {
 }
 
 export default AiController;
-

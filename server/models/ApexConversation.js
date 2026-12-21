@@ -90,18 +90,45 @@ apexConversationSchema.index({ user: 1, isDeleted: 1, updatedAt: -1 });
 // ── Instance helpers ──────────────────────────────────────────────────────────
 
 /**
+ * Normalizes message history for Gemini multi-turn `contents`:
+ * - Caps to the last `limit` messages
+ * - Drops empty/whitespace-only entries
+ * - Merges consecutive same-role turns so alternation is always valid
+ * - Drops any leading `model` turn (Gemini requires `user` first)
+ */
+export function buildSanitizedGeminiHistory(messages = [], limit = 20) {
+  if (!Array.isArray(messages) || messages.length === 0) return [];
+  const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 20;
+  const recent = messages.slice(-safeLimit);
+
+  const normalized = [];
+  for (const msg of recent) {
+    const text = typeof msg?.content === "string" ? msg.content.trim() : "";
+    if (!text) continue;
+    const role = msg.role === "assistant" || msg.role === "model" ? "model" : "user";
+    const last = normalized[normalized.length - 1];
+    if (last && last.role === role) {
+      last.parts[0].text = `${last.parts[0].text}\n\n${text}`;
+    } else {
+      normalized.push({ role, parts: [{ text }] });
+    }
+  }
+
+  while (normalized.length > 0 && normalized[0].role === "model") {
+    normalized.shift();
+  }
+
+  return normalized;
+}
+
+/**
  * Returns the last N messages from this conversation formatted
  * for Gemini's multi-turn `contents` array format.
  *
  * Gemini expects: [{ role: "user"|"model", parts: [{ text: "..." }] }]
- * Note: Gemini uses "model" not "assistant" — we translate here.
  */
 apexConversationSchema.methods.getGeminiHistory = function (limit = 20) {
-  const recent = this.messages.slice(-limit);
-  return recent.map((msg) => ({
-    role: msg.role === "assistant" ? "model" : "user",
-    parts: [{ text: msg.content }],
-  }));
+  return buildSanitizedGeminiHistory(this.messages, limit);
 };
 
 /**

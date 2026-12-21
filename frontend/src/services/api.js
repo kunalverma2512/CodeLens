@@ -37,6 +37,11 @@ const ensureCsrfToken = async () => {
 
 export const getCsrfToken = ensureCsrfToken;
 
+export const clearCsrfToken = () => {
+  csrfToken = null;
+  csrfTokenRequest = null;
+};
+
 // ── Request interceptor ───────────────────────────────────────────────────────
 api.interceptors.request.use(async (config) => {
   const method = (config.method || "GET").toUpperCase();
