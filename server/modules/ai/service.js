@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import CodeforcesProfile from "../../models/CodeforcesProfile.js";
 import CodeforcesRatingHistory from "../../models/CodeforcesRatingHistory.js";
+import GithubData from "../../models/GithubData.js";
 import User from "../../models/User.js";
 import ApiError from "../../utils/ApiError.js";
 import ApexConversation from "../../models/ApexConversation.js";
@@ -12,7 +13,7 @@ const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 // ── Prompt builders ───────────────────────────────────────────────────────────
 
 const buildPrompt = (userData) => {
-  const { profile, recentContests, name } = userData;
+  const { profile, recentContests, githubData, name } = userData;
 
   const cfBlock = profile
     ? `
@@ -62,6 +63,20 @@ CODEFORCES TELEMETRY:
 `.trim()
     : "CODEFORCES: Not connected. Provide general advice for a developer starting competitive programming.";
 
+  const gh = githubData?.data;
+  const ghBlock = gh?.profile
+    ? `
+GITHUB TELEMETRY:
+- Username: @${gh.profile.login}
+- Commits (52w): ${gh.metrics?.totalCommits ?? 0}
+- PRs Opened: ${gh.metrics?.totalPRs ?? 0} (Merged: ${gh.prs?.total_count ?? 0}${gh.metrics?.mergeRatio != null ? `, Merge Rate: ${gh.metrics.mergeRatio}%` : ""})
+- Stars Earned (Owned Repos): ${gh.totalStars ?? 0}
+- Active Days (52w): ${gh.metrics?.activeDays ?? 0} (Longest Streak: ${gh.metrics?.longestStreak ?? 0}d)
+- Scores: Consistency ${gh.metrics?.consistencyScore ?? 0}/100, Collaboration ${gh.metrics?.collabScore ?? 0}/100, Open Source ${gh.metrics?.osScore ?? 0}/100
+- Top Languages: ${(gh.langByBytes?.length ? gh.langByBytes : gh.metrics?.langBreakdown || []).slice(0, 5).map((l) => l.name).join(", ") || "N/A"}
+`.trim()
+    : "GITHUB: Not connected or not synced yet.";
+
   return `
 You are a brutally honest, world-class competitive programming coach and Staff Engineer.
 Your job is to give SPECIFIC, DATA-DRIVEN, ACTIONABLE advice based on REAL performance numbers.
@@ -83,6 +98,8 @@ Rules:
 Developer: ${name || "Engineer"}
 
 ${cfBlock}
+
+${ghBlock}
 
 Write the insight now:
 `.trim();
@@ -235,15 +252,16 @@ class AiService {
     console.log(`[AI] ▶ No cached summary found for ${user.name}. Generating new summary...`);
 
     // 3. Fetch data for generation
-    const [cfProfile, recentContests] = await Promise.all([
+    const [cfProfile, recentContests, githubData] = await Promise.all([
       CodeforcesProfile.findOne({ user: userId, isVerified: true }).lean(),
       CodeforcesRatingHistory.find({ user: userId })
         .sort({ ratingUpdateTimeSeconds: -1 })
         .limit(5)
         .lean(),
+      GithubData.findOne({ userId }).lean(),
     ]);
 
-    const prompt = buildPrompt({ profile: cfProfile, recentContests, name: user.name });
+    const prompt = buildPrompt({ profile: cfProfile, recentContests, githubData, name: user.name });
 
     // 4. Generate new summary
     const result = await ai.models.generateContent({

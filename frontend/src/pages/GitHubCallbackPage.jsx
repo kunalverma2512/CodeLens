@@ -23,6 +23,15 @@ import { useAuth } from "../context/AuthContext";
  *
  * This component handles ONLY the login/signup success path.
  */
+const SAFE_REDIRECT_REGEX = /^\/[a-zA-Z0-9/_-]*$/;
+const sanitizeRedirectTo = (value) => {
+  if (typeof value !== "string") return "/dashboard";
+  const trimmed = value.trim();
+  if (!trimmed || !SAFE_REDIRECT_REGEX.test(trimmed)) return "/dashboard";
+  if (trimmed.startsWith("//") || trimmed.includes("\\")) return "/dashboard";
+  return trimmed;
+};
+
 export default function GitHubCallbackPage() {
   const navigate                     = useNavigate();
   const [searchParams]               = useSearchParams();
@@ -33,7 +42,7 @@ export default function GitHubCallbackPage() {
   useEffect(() => {
     const handleCallback = async () => {
       const authStatus = searchParams.get("authStatus");
-      const redirectTo = searchParams.get("redirectTo") || "/dashboard";
+      const redirectTo = sanitizeRedirectTo(searchParams.get("redirectTo"));
 
       // Only handle success — errors are redirected to /login by the server
       if (authStatus !== "success") {

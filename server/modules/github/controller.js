@@ -55,6 +55,15 @@ class GitHubController {
       next(err);
     }
   }
+
+  static async disconnect(req, res, next) {
+    try {
+      const result = await GitHubService.disconnect(req.user._id);
+      res.status(200).json(ApiResponse.success(result.message));
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 
 export default GitHubController;

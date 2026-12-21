@@ -4,8 +4,9 @@ import { getGitHubDashboard, syncGitHubDashboard } from "../services/githubServi
 import {
   StatCard, ScoreMeter, LangBytesChart, ActivityChart,
   ContribHeatmap, TopReposTable, ActivityFeed,
-  GistsPanel, StarredInsights, OrgsPanel, PRFootprint, fmt,
+  GistsPanel, StarredInsights, OrgsPanel, PRFootprint,
 } from "../components/github/GitHubComponents";
+import { fmt } from "../components/github/githubUtils";
 
 // ── Loading ───────────────────────────────────────────────────────────────────
 function Skeleton() {
@@ -41,8 +42,28 @@ function NotConnected() {
   );
 }
 
+const sanitizeWebsiteUrl = (raw) => {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const candidate = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(trimmed) ? `https://${trimmed}` : null);
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
 // ── Profile Hero ──────────────────────────────────────────────────────────────
-function ProfileHero({ profile, orgs, totalStars, totalForks, ownedRepos, forkedRepos, lastSyncedAt, onSync, syncing }) {
+function ProfileHero({ profile, totalStars, totalForks, ownedRepos, forkedRepos, lastSyncedAt, onSync, syncing }) {
+  const safeBlogUrl = sanitizeWebsiteUrl(profile?.blog);
   return (
     <div className="border-[4px] border-black bg-black text-white shadow-[12px_12px_0_0_rgba(0,0,0,0.25)] relative">
       {/* Sync Button */}
@@ -98,7 +119,7 @@ function ProfileHero({ profile, orgs, totalStars, totalForks, ownedRepos, forked
           <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs font-black uppercase tracking-widest text-gray-400">
             {profile?.company          && <span>🏢 {profile.company}</span>}
             {profile?.location         && <span>📍 {profile.location}</span>}
-            {profile?.blog             && <a href={profile.blog} target="_blank" rel="noopener noreferrer" className="underline hover:text-white">🔗 Website</a>}
+            {safeBlogUrl               && <a href={safeBlogUrl} target="_blank" rel="noopener noreferrer" className="underline hover:text-white">🔗 Website</a>}
             {profile?.twitter_username && <span>🐦 @{profile.twitter_username}</span>}
             {profile?.email            && <span>✉ {profile.email}</span>}
             {profile?.hireable         && <span className="border border-white px-2 py-0.5">Open to Work</span>}
@@ -145,7 +166,7 @@ function ScoresSection({ metrics }) {
     { label: "Consistency", score: metrics.consistencyScore, desc: `${metrics.activeDays} active days of 365` },
     { label: "Collaboration", score: metrics.collabScore, desc: `${fmt(metrics.totalPRs)} PRs + ${fmt(metrics.totalReviews)} reviews` },
     { label: "Open Source Impact", score: metrics.osScore, desc: "Repos receiving community stars" },
-    { label: "Language Diversity", score: metrics.diversityScore, desc: `${Math.round(metrics.diversityScore/8)} languages detected` },
+    { label: "Language Diversity", score: metrics.diversityScore, desc: `${metrics.langBreakdown?.length ?? 0} languages detected` },
   ];
   return (
     <div>
@@ -203,11 +224,10 @@ export default function GitHubIntelligencePage() {
       setData(res.data.data);
       setSyncMsg({ type: "success", text: "Dashboard synced successfully." });
     } catch (err) {
-      if (err.response?.status === 429) {
-        setSyncMsg({ type: "error", text: err.response?.data?.message || "Rate limit exceeded. Please wait 15 minutes before syncing again." });
-      } else {
-        setSyncMsg({ type: "error", text: "Failed to sync dashboard." });
-      }
+      setSyncMsg({
+        type: "error",
+        text: err.response?.data?.message || "Failed to sync dashboard."
+      });
     } finally {
       setSyncing(false);
       // Auto-hide the message after 5 seconds
@@ -217,22 +237,35 @@ export default function GitHubIntelligencePage() {
 
   if (loading && !data) return <Skeleton />;
   if (error?.toLowerCase().includes("not connected")) return <NotConnected />;
-  if (error) return (
-    <div className="w-full flex-1 flex items-center justify-center p-10">
-      <div className="border-[4px] border-black p-8 max-w-md text-center">
-        <p className="font-black uppercase tracking-widest text-sm mb-3">Failed to load GitHub data</p>
-        <p className="text-xs font-bold uppercase tracking-widest text-gray-600">{error}</p>
-        <button onClick={() => window.location.reload()}
-          className="mt-6 px-6 py-3 border-[3px] border-black font-black uppercase tracking-widest text-sm hover:bg-black hover:text-white transition-colors">
-          Retry
-        </button>
+  if (error) {
+    const isTokenExpired = /token invalid|expired|reconnect/i.test(error);
+    return (
+      <div className="w-full flex-1 flex items-center justify-center p-10">
+        <div className="border-[4px] border-black p-8 max-w-md text-center">
+          <p className="font-black uppercase tracking-widest text-sm mb-3">Failed to load GitHub data</p>
+          <p className="text-xs font-bold uppercase tracking-widest text-gray-600">{error}</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            {isTokenExpired && (
+              <Link
+                to="/account-center"
+                className="px-6 py-3 bg-black text-white border-[3px] border-black font-black uppercase tracking-widest text-sm hover:bg-white hover:text-black transition-colors"
+              >
+                Reconnect GitHub
+              </Link>
+            )}
+            <button onClick={() => window.location.reload()}
+              className="px-6 py-3 border-[3px] border-black font-black uppercase tracking-widest text-sm hover:bg-black hover:text-white transition-colors">
+              Retry
+            </button>
+          </div>
+        </div>
       </div>
-    </div>
-  );
+    );
+  }
   if (!data) return <NotConnected />;
 
   const {
-    profile, orgs, repos, ownedRepos, forkedRepos, topByStars,
+    profile, orgs, ownedRepos, forkedRepos, topByStars,
     totalStars, totalForks, langByBytes, contributions, events,
     gists, starred, starredTopics, starredLangs,
     prs, issues, metrics,
