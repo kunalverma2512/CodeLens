@@ -116,3 +116,16 @@ export const clearAuthCookies = (res) => {
   res.clearCookie("accessToken", baseOptions);
   res.clearCookie("refreshToken", baseOptions);
 };
+
+export const GITHUB_OAUTH_NONCE_COOKIE = "gh_oauth_nonce";
+
+export const setGithubOAuthNonceCookie = (res, nonce) => {
+  res.cookie(GITHUB_OAUTH_NONCE_COOKIE, nonce, {
+    ...getCookieBaseOptions(),
+    maxAge: 10 * 60 * 1000, // 10 minutes
+  });
+};
+
+export const clearGithubOAuthNonceCookie = (res) => {
+  res.clearCookie(GITHUB_OAUTH_NONCE_COOKIE, getCookieBaseOptions());
+};

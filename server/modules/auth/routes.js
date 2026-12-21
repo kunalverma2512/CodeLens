@@ -7,7 +7,6 @@ import {
   resetPasswordSchema,
   resendOtpSchema,
   githubStartSchema,
-  githubCallbackSchema,
   validate,
   validateQuery
 } from "./validation.js";
@@ -118,6 +117,6 @@ router.get(
  * GET /api/auth/github/callback
  * GitHub redirects here after user authorizes. Sets cookies and redirects to frontend.
  */
-router.get("/github/callback", githubOAuthRateLimit, validateQuery(githubCallbackSchema), AuthController.githubCallback);
+router.get("/github/callback", githubOAuthRateLimit, AuthController.githubCallback);
 
 export default router;

@@ -7,12 +7,48 @@ import AuthRepository from "./repository.js";
 import { generateAccessToken, generateRefreshToken } from "../../utils/tokenHelper.js";
 import { generateOTP } from "../../utils/otpHelper.js";
 import { sendVerificationOTP, sendPasswordResetOTP } from "../../utils/emailService.js";
+import { encryptSecret } from "../../utils/cryptoHelper.js";
+import GithubData from "../../models/GithubData.js";
+import User from "../../models/User.js";
+import GitHubService from "../github/service.js";
 
 const GITHUB_OAUTH_URL = "https://github.com/login/oauth/authorize";
 const GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_USER_URL = "https://api.github.com/user";
 const GITHUB_USER_EMAILS_URL = "https://api.github.com/user/emails";
 const GITHUB_SCOPE = "read:user user:email";
+const GITHUB_STATE_PURPOSE = "github-oauth-state";
+const SAFE_RELATIVE_PATH_REGEX = /^\/[a-zA-Z0-9/_-]*$/;
+
+let warnedMissingStateSecret = false;
+
+export const sanitizeRedirectPath = (path, fallback = "/dashboard") => {
+  if (typeof path !== "string") return fallback;
+  const trimmed = path.trim();
+  if (!trimmed || !SAFE_RELATIVE_PATH_REGEX.test(trimmed)) return fallback;
+  if (trimmed.startsWith("//") || trimmed.includes("\\")) return fallback;
+
+  const baseUrl = (process.env.CLIENT_URL || "http://localhost:5173").trim().replace(/\/+$/, "");
+  try {
+    const resolved = new URL(trimmed, baseUrl);
+    const base = new URL(baseUrl);
+    if (resolved.origin !== base.origin) return fallback;
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  } catch {
+    return fallback;
+  }
+};
+
+const sha256Hex = (value) => crypto.createHash("sha256").update(String(value)).digest("hex");
+
+const timingSafeHexEqual = (a, b) => {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  if (!/^[a-f0-9]{64}$/i.test(a) || !/^[a-f0-9]{64}$/i.test(b)) return false;
+  const bufA = Buffer.from(a, "hex");
+  const bufB = Buffer.from(b, "hex");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+};
 const MAX_OTP_ATTEMPTS = 5;
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
 const UNIFORM_OTP_MESSAGE = "If an eligible account exists, a verification code has been sent.";
@@ -232,19 +268,22 @@ class AuthService {
   // ── GitHub OAuth — Start ─────────────────────────────────────────────────────
 
   /**
-   * Builds the GitHub authorization URL for login/signup flows.
-   * mode = "login" | "connect"
-   * userId is required for "connect" mode (embedded in state JWT).
+   * Builds the GitHub authorization URL for login/signup or connect flows.
+   * Returns { url, nonce } — caller MUST store nonce in an HttpOnly cookie.
    */
   static getGithubAuthorizationUrl({ mode = "login", userId = null, redirectPath }) {
     this.#assertGithubOAuthConfig();
 
     const safeMode = mode === "connect" ? "connect" : "login";
     const defaultRedirectPath = safeMode === "connect" ? "/account-center" : "/dashboard";
+    const safeRedirectPath = sanitizeRedirectPath(redirectPath, defaultRedirectPath);
+    const nonce = crypto.randomBytes(32).toString("hex");
     const state = this.#buildGithubStateToken({
+      purpose: GITHUB_STATE_PURPOSE,
       mode: safeMode,
-      userId,
-      redirectPath: redirectPath || defaultRedirectPath
+      userId: safeMode === "connect" ? String(userId) : null,
+      redirectPath: safeRedirectPath,
+      nonceHash: sha256Hex(nonce)
     });
 
     const query = new URLSearchParams({
@@ -255,13 +294,16 @@ class AuthService {
       allow_signup: "true"
     });
 
-    return `${GITHUB_OAUTH_URL}?${query.toString()}`;
+    return {
+      url: `${GITHUB_OAUTH_URL}?${query.toString()}`,
+      nonce
+    };
   }
 
   /**
    * Used by the /github/connect-init API endpoint.
    * Requires an authenticated user (via cookie middleware) to build the connect URL.
-   * Returns just the URL string — the frontend navigates to it.
+   * Returns { url, nonce } — controller sets the HttpOnly nonce cookie and returns { url }.
    */
   static getGithubConnectUrl({ userId, redirectPath }) {
     if (!userId) {
@@ -270,19 +312,52 @@ class AuthService {
     return this.getGithubAuthorizationUrl({
       mode: "connect",
       userId: String(userId),
-      redirectPath: redirectPath || "/account-center"
+      redirectPath: sanitizeRedirectPath(redirectPath, "/account-center")
     });
+  }
+
+  /**
+   * Best-effort inspects a signed state token's mode ("connect" | "login") for
+   * routing OAuth errors to the right frontend page without trusting unsigned input.
+   */
+  static peekGithubStateMode(token) {
+    if (typeof token !== "string" || !token) return "login";
+    try {
+      const decoded = this.#verifyGithubStateToken(token);
+      return decoded.mode === "connect" ? "connect" : "login";
+    } catch {
+      return "login";
+    }
   }
 
   // ── GitHub OAuth — Callback ──────────────────────────────────────────────────
 
-  static async handleGithubCallback({ code, state }) {
+  static async handleGithubCallback({ code, state, nonceCookie, authenticatedUserId = null }) {
     this.#assertGithubOAuthConfig();
 
     const decodedState = this.#verifyGithubStateToken(state);
+
+    // Bind callback to the browser that initiated the OAuth flow (blocks Login-CSRF & linking hijack)
+    if (
+      typeof nonceCookie !== "string" ||
+      !nonceCookie ||
+      !timingSafeHexEqual(sha256Hex(nonceCookie), decodedState.nonceHash)
+    ) {
+      throw new ApiError(400, "Invalid or expired GitHub OAuth session. Please try again.");
+    }
+
+    // In connect mode, require the currently authenticated session to match decodedState.userId
+    if (decodedState.mode === "connect") {
+      if (!authenticatedUserId || String(authenticatedUserId) !== String(decodedState.userId)) {
+        throw new ApiError(
+          403,
+          "Session mismatch. Please log in to the same account and try connecting GitHub again."
+        );
+      }
+    }
+
     const githubToken = await this.#exchangeGithubCodeForToken(code);
     const githubProfile = await this.#fetchGithubUserProfile(githubToken);
-    const githubEmail = await this.#resolveGithubEmail(githubToken, githubProfile?.email);
 
     // ── Connect mode: link GitHub to an existing authenticated user ───────
     if (decodedState.mode === "connect") {
@@ -292,12 +367,15 @@ class AuthService {
         githubToken
       });
 
-      // No token needed — user is already logged in via cookie.
-      // Just redirect back with a success query param.
+      // Trigger non-blocking background sync so Dashboard & APEX have fresh GitHub data immediately
+      GitHubService.syncDashboard(decodedState.userId).catch((err) => {
+        console.error("[GitHub] Background sync after connect failed:", err.message);
+      });
+
       return {
         mode: "connect",
         redirectUrl: this.#buildFrontendRedirectUrl(
-          decodedState.redirectPath || "/account-center",
+          sanitizeRedirectPath(decodedState.redirectPath, "/account-center"),
           {
             githubStatus: "connected",
             githubUsername: connectedUser?.oauth?.github?.username || githubProfile?.login || ""
@@ -306,12 +384,25 @@ class AuthService {
       };
     }
 
-    // ── Login/Signup mode: find or create user ─────────────────────────────
+    // ── Login/Signup mode: require verified email & find/create user ───────
+    const githubEmail = await this.#resolveGithubEmail(githubToken);
     const user = await this.#findOrCreateGithubUser({
       githubProfile,
       githubEmail,
       githubToken
     });
+
+    // Trigger background sync if no GitHub cache exists yet for this user
+    GithubData.exists({ userId: user._id })
+      .then((exists) => {
+        if (!exists) {
+          return GitHubService.syncDashboard(user._id);
+        }
+        return null;
+      })
+      .catch((err) => {
+        console.error("[GitHub] Background sync after login failed:", err.message);
+      });
 
     const { accessToken, refreshToken } = this.#generateTokenPair(user);
 
@@ -320,12 +411,11 @@ class AuthService {
       accessToken,
       refreshToken,
       user: this.#sanitizeUser(user),
-      // Redirect to the GitHubCallbackPage which will fetch the profile and navigate
       redirectUrl: this.#buildFrontendRedirectUrl(
         "/auth/github/callback",
         {
           authStatus: "success",
-          redirectTo: decodedState.redirectPath || "/dashboard"
+          redirectTo: sanitizeRedirectPath(decodedState.redirectPath, "/dashboard")
         }
       )
     };
@@ -354,18 +444,64 @@ class AuthService {
     }
   }
 
+  static #getGithubStateSecret() {
+    if (process.env.GITHUB_STATE_SECRET && process.env.GITHUB_STATE_SECRET.trim()) {
+      return process.env.GITHUB_STATE_SECRET.trim();
+    }
+    if (!warnedMissingStateSecret) {
+      warnedMissingStateSecret = true;
+      console.warn(
+        "[AuthService] GITHUB_STATE_SECRET is not set; using a domain-separated HMAC fallback secret. Set a dedicated GITHUB_STATE_SECRET in production."
+      );
+    }
+    return crypto
+      .createHmac("sha256", process.env.JWT_SECRET)
+      .update("codelens:github-oauth-state:v1")
+      .digest("hex");
+  }
+
   static #buildGithubStateToken(payload) {
-    const secret = process.env.GITHUB_STATE_SECRET || process.env.JWT_SECRET;
-    return jwt.sign(payload, secret, { expiresIn: "10m" });
+    return jwt.sign(
+      { ...payload, purpose: GITHUB_STATE_PURPOSE },
+      this.#getGithubStateSecret(),
+      { expiresIn: "10m" }
+    );
   }
 
   static #verifyGithubStateToken(token) {
     try {
-      const secret = process.env.GITHUB_STATE_SECRET || process.env.JWT_SECRET;
-      return jwt.verify(token, secret);
+      const decoded = jwt.verify(token, this.#getGithubStateSecret());
+      if (
+        !decoded ||
+        decoded.purpose !== GITHUB_STATE_PURPOSE ||
+        (decoded.mode !== "login" && decoded.mode !== "connect")
+      ) {
+        throw new Error("Invalid state payload");
+      }
+      if (decoded.mode === "connect" && !decoded.userId) {
+        throw new Error("Missing connect userId");
+      }
+      return decoded;
     } catch {
       throw new ApiError(400, "Invalid or expired GitHub OAuth state");
     }
+  }
+
+  // Test helpers (allow unit tests to verify state/email/merge logic without network calls)
+  static _testBuildStateToken(payload) {
+    return this.#buildGithubStateToken(payload);
+  }
+
+  static _testVerifyStateToken(token) {
+    return this.#verifyGithubStateToken(token);
+  }
+
+  static async _testResolveGithubEmail(accessToken) {
+    return this.#resolveGithubEmail(accessToken);
+  }
+
+  static async _testFindOrCreateGithubUser(args) {
+    return this.#findOrCreateGithubUser(args);
   }
 
   static async #exchangeGithubCodeForToken(code) {
@@ -378,7 +514,10 @@ class AuthService {
           code,
           redirect_uri: process.env.GITHUB_CALLBACK_URL
         },
-        { headers: { Accept: "application/json" } }
+        {
+          timeout: 10_000,
+          headers: { Accept: "application/json" }
+        }
       );
 
       const accessToken = response?.data?.access_token;
@@ -395,6 +534,7 @@ class AuthService {
   static async #fetchGithubUserProfile(accessToken) {
     try {
       const response = await axios.get(GITHUB_USER_URL, {
+        timeout: 10_000,
         headers: {
           Authorization: `Bearer ${accessToken}`,
           Accept: "application/vnd.github+json",
@@ -407,11 +547,10 @@ class AuthService {
     }
   }
 
-  static async #resolveGithubEmail(accessToken, profileEmail) {
-    if (profileEmail) return profileEmail;
-
+  static async #resolveGithubEmail(accessToken) {
     try {
       const response = await axios.get(GITHUB_USER_EMAILS_URL, {
+        timeout: 10_000,
         headers: {
           Authorization: `Bearer ${accessToken}`,
           Accept: "application/vnd.github+json",
@@ -420,12 +559,12 @@ class AuthService {
       });
 
       const emails = Array.isArray(response.data) ? response.data : [];
-      const preferredEmail =
-        emails.find((entry) => entry.primary && entry.verified)?.email ||
-        emails.find((entry) => entry.verified)?.email ||
-        emails[0]?.email;
+      // Strictly require verified: true — never trust unverified profile.email or emails[0]
+      const preferredEntry =
+        emails.find((entry) => entry?.primary === true && entry?.verified === true && typeof entry.email === "string") ||
+        emails.find((entry) => entry?.verified === true && typeof entry.email === "string");
 
-      return preferredEmail || null;
+      return preferredEntry ? preferredEntry.email.trim().toLowerCase() : null;
     } catch {
       return null;
     }
@@ -446,13 +585,22 @@ class AuthService {
       throw new ApiError(404, "User not found");
     }
 
+    const encryptedToken = encryptSecret(githubToken);
     const linkedUser = await AuthRepository.updateUserGithubIdentity(userId, {
       id:          String(githubProfile.id),
       username:    githubProfile.login,
       profileUrl:  githubProfile.html_url,
       avatarUrl:   githubProfile.avatar_url,
-      accessToken: githubToken,
+      accessToken: encryptedToken,
     });
+
+    // Clear stale cache/summary whenever GitHub is connected/reconnected/switched
+    await Promise.all([
+      GithubData.deleteOne({ userId }),
+      User.findByIdAndUpdate(userId, {
+        $set: { "dashboardSummary.content": null, "dashboardSummary.lastGeneratedAt": null }
+      })
+    ]);
 
     return linkedUser;
   }
@@ -462,41 +610,58 @@ class AuthService {
     const githubUsername = githubProfile.login;
     const githubProfileUrl = githubProfile.html_url;
     const githubAvatar = githubProfile.avatar_url;
+    const encryptedToken = encryptSecret(githubToken);
 
-    // ── Case 1: GitHub ID already in DB (returning user) ──────────────────
+    // ── Case 1: GitHub ID already in DB (returning user) — always refresh token & handle
     let user = await AuthRepository.findUserByGithubId(githubId);
     if (user) {
-      user.activity.lastActive = new Date();
-      await user.save();
-      return user;
+      const updated = await AuthRepository.updateUserGithubIdentity(user._id, {
+        id:          githubId,
+        username:    githubUsername,
+        profileUrl:  githubProfileUrl,
+        avatarUrl:   githubAvatar,
+        accessToken: encryptedToken,
+        lastActive:  new Date(),
+      });
+      return updated || user;
     }
 
-    // ── Case 2: Email exists (local account) — merge GitHub into it ────────
+    // ── Case 2: Email exists — prevent silent takeover of verified or other-linked accounts
     if (githubEmail) {
       const existingByEmail = await AuthRepository.findUserByEmailWithoutPassword(githubEmail);
       if (existingByEmail) {
-        const linked = await AuthRepository.updateUserGithubIdentity(existingByEmail._id, {
-          id:          githubId,
-          username:    githubUsername,
-          profileUrl:  githubProfileUrl,
-          avatarUrl:   githubAvatar,
-          accessToken: githubToken,
-        });
-        // Mark as verified if not already (GitHub emails are verified)
-        if (!existingByEmail.isVerified) {
-          await AuthRepository.updateUserVerification(githubEmail);
+        if (existingByEmail.oauth?.github?.id && String(existingByEmail.oauth.github.id) !== githubId) {
+          throw new ApiError(409, "An account with this email is already linked to a different GitHub account.");
         }
-        linked.activity.lastActive = new Date();
-        await linked.save();
-        return linked;
+
+        if (existingByEmail.isVerified) {
+          throw new ApiError(
+            409,
+            "An account with this email already exists. Please sign in with email and connect GitHub from Account Center."
+          );
+        }
+
+        // Defend against pre-signup hijacking: replace attacker's password and revoke sessions
+        const generatedPassword = crypto.randomBytes(32).toString("hex");
+        const hashedPassword = await bcrypt.hash(generatedPassword, 10);
+        return await AuthRepository.claimUnverifiedLocalAccountForGithub(existingByEmail._id, {
+          hashedPassword,
+          githubIdentity: {
+            id:          githubId,
+            username:    githubUsername,
+            profileUrl:  githubProfileUrl,
+            avatarUrl:   githubAvatar,
+            accessToken: encryptedToken,
+          }
+        });
       }
     }
 
-    // ── Case 3: No email from GitHub ───────────────────────────────────────
+    // ── Case 3: No verified email from GitHub ─────────────────────────────
     if (!githubEmail) {
       throw new ApiError(
         422,
-        "GitHub account does not expose an email. Please make your primary email public on GitHub and try again."
+        "GitHub account does not have a verified email address. Please verify an email on GitHub and try again."
       );
     }
 
@@ -517,7 +682,7 @@ class AuthService {
           id:          githubId,
           username:    githubUsername,
           profileUrl:  githubProfileUrl,
-          accessToken: githubToken,
+          accessToken: encryptedToken,
         }
       },
       activity: { lastActive: new Date() }
@@ -550,8 +715,12 @@ class AuthService {
   }
 
   static #buildFrontendRedirectUrl(path, query = {}) {
-    const baseUrl = process.env.CLIENT_URL || "http://localhost:5173";
-    const redirect = new URL(path || "/", baseUrl);
+    const baseUrl = (process.env.CLIENT_URL || "http://localhost:5173").trim().replace(/\/+$/, "");
+    const safePath = sanitizeRedirectPath(path, "/");
+    const redirect = new URL(safePath, baseUrl);
+    if (redirect.origin !== new URL(baseUrl).origin) {
+      throw new ApiError(400, "Invalid redirect destination");
+    }
 
     Object.entries(query).forEach(([key, value]) => {
       if (value !== undefined && value !== null && value !== "") {

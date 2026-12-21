@@ -263,7 +263,7 @@ export function GistsPanel({ gists }) {
               {g.description && <p className="text-[10px] text-gray-500 group-hover:text-gray-300 mt-1 truncate">{g.description}</p>}
               <div className="flex gap-4 mt-3 text-[10px] font-black uppercase tracking-widest text-gray-400 group-hover:text-gray-300">
                 {file?.language && <span>{file.language}</span>}
-                <span>⭐ {g.forks?.length || 0}</span>
+                <span>💬 {g.comments ?? 0}</span>
                 <span>{new Date(g.created_at).toLocaleDateString()}</span>
               </div>
             </a>

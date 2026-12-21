@@ -2,8 +2,16 @@ import axios from "axios";
 import User from "../../models/User.js";
 import GithubData from "../../models/GithubData.js";
 import ApiError from "../../utils/ApiError.js";
+import { decryptSecret } from "../../utils/cryptoHelper.js";
 
 const GH_API = "https://api.github.com";
+const GH_TIMEOUT_MS = 10_000;
+const GITHUB_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const MAX_REPO_PAGES = 3; // Up to 300 repos
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// In-process deduplication of concurrent syncs per user
+const inFlightSyncs = new Map();
 
 const ghHeaders = (token) => ({
   Authorization: `Bearer ${token}`,
@@ -12,48 +20,195 @@ const ghHeaders = (token) => ({
   "X-GitHub-Api-Version": "2022-11-28",
 });
 
-async function ghFetch(url, token, params = {}) {
+const isRateLimitError = (err) => {
+  const status = err.response?.status;
+  if (status === 429) return true;
+  if (status !== 403) return false;
+  const headers = err.response?.headers || {};
+  if (headers["x-ratelimit-remaining"] === "0") return true;
+  if (headers["retry-after"]) return true;
+  const msg = String(err.response?.data?.message || "").toLowerCase();
+  return msg.includes("rate limit");
+};
+
+const formatMonthLabel = (yyyyMm) => {
+  if (typeof yyyyMm !== "string" || !/^\d{4}-\d{2}$/.test(yyyyMm)) return yyyyMm;
+  const [year, month] = yyyyMm.split("-");
+  const idx = Number(month) - 1;
+  return `${MONTH_NAMES[idx] || month} '${year.slice(2)}`;
+};
+
+const projectProfile = (profile) => ({
+  id: profile.id,
+  login: profile.login,
+  name: profile.name || null,
+  avatar_url: profile.avatar_url || "",
+  html_url: profile.html_url || `https://github.com/${profile.login}`,
+  bio: profile.bio || null,
+  company: profile.company || null,
+  location: profile.location || null,
+  blog: profile.blog || null,
+  twitter_username: profile.twitter_username || null,
+  email: profile.email || null,
+  hireable: profile.hireable ?? null,
+  type: profile.type || "User",
+  site_admin: !!profile.site_admin,
+  followers: profile.followers || 0,
+  following: profile.following || 0,
+  public_repos: profile.public_repos || 0,
+  public_gists: profile.public_gists || 0,
+  created_at: profile.created_at || null,
+  updated_at: profile.updated_at || null,
+});
+
+const projectRepo = (r) => ({
+  id: r.id,
+  name: r.name,
+  full_name: r.full_name,
+  html_url: r.html_url,
+  description: r.description || null,
+  language: r.language || null,
+  topics: Array.isArray(r.topics) ? r.topics.slice(0, 10) : [],
+  stargazers_count: r.stargazers_count || 0,
+  forks_count: r.forks_count || 0,
+  open_issues_count: r.open_issues_count || 0,
+  fork: !!r.fork,
+  private: !!r.private,
+  created_at: r.created_at || null,
+  updated_at: r.updated_at || null,
+  pushed_at: r.pushed_at || null,
+});
+
+const projectOrg = (o) => ({
+  id: o.id,
+  login: o.login,
+  avatar_url: o.avatar_url || "",
+  description: o.description || null,
+});
+
+const projectIssueOrPr = (item) => ({
+  id: item.id,
+  title: item.title || "",
+  html_url: item.html_url || "",
+  repository_url: item.repository_url || "",
+  state: item.state || "",
+  created_at: item.created_at || null,
+  closed_at: item.closed_at || null,
+  pull_request: item.pull_request ? { merged_at: item.pull_request.merged_at || null } : undefined,
+});
+
+const projectGist = (g) => {
+  const projectedFiles = {};
+  for (const [fname, file] of Object.entries(g.files || {})) {
+    projectedFiles[fname] = { language: file?.language || null };
+  }
+  return {
+    id: g.id,
+    html_url: g.html_url || "",
+    description: g.description || null,
+    comments: g.comments ?? 0,
+    files: projectedFiles,
+    created_at: g.created_at || null,
+  };
+};
+
+const projectEvent = (e) => ({
+  id: e.id,
+  type: e.type,
+  repo: e.repo ? { name: e.repo.name } : null,
+  created_at: e.created_at || null,
+});
+
+async function ghFetch(url, token, params = {}, { critical = false } = {}) {
   try {
-    const res = await axios.get(url, { headers: ghHeaders(token), params });
+    const res = await axios.get(url, {
+      timeout: GH_TIMEOUT_MS,
+      headers: ghHeaders(token),
+      params,
+    });
     return res.data;
   } catch (err) {
-    if (err.response?.status === 404) return null;
-    if (err.response?.status === 403) {
-      if (err.response.headers && err.response.headers['x-ratelimit-remaining'] === '0') {
-        throw new ApiError(403, "GitHub rate limit exceeded.");
-      }
-      return null; // Silent fail for missing scopes (like /user/orgs)
+    if (err.response?.status === 401) {
+      throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.");
     }
-    if (err.response?.status === 422) return null;
-    if (err.response?.status === 401) throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.");
-    return null; // silent fail for non-critical endpoints
+    if (isRateLimitError(err)) {
+      throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.");
+    }
+    if (critical) {
+      throw new ApiError(502, "Failed to fetch required data from GitHub. Please try again later.");
+    }
+    if (err.response?.status === 404 || err.response?.status === 403 || err.response?.status === 422) {
+      return null;
+    }
+    return null;
   }
 }
 
-async function ghSearch(query, token) {
+async function ghSearch(query, token, perPage = 100) {
   try {
     const res = await axios.get(`${GH_API}/search/issues`, {
+      timeout: GH_TIMEOUT_MS,
       headers: ghHeaders(token),
-      params: { q: query, per_page: 100 },
+      params: { q: query, per_page: perPage, sort: "created", order: "desc" },
     });
-    return res.data;
-  } catch { return { total_count: 0, items: [] }; }
+    return res.data || { total_count: 0, items: [] };
+  } catch (err) {
+    if (err.response?.status === 401) {
+      throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.");
+    }
+    if (isRateLimitError(err)) {
+      throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.");
+    }
+    return { total_count: 0, items: [] };
+  }
 }
 
 class GitHubService {
   static async #getToken(userId) {
     const user = await User.findById(userId)
-      .select("oauth.github.accessToken oauth.github.username handles.github")
+      .select("oauth.github.accessToken oauth.github.username oauth.github.id handles.github authProvider")
       .lean();
-    const token = user?.oauth?.github?.accessToken;
-    if (!token) throw new ApiError(400, "GitHub account not connected. Please connect from Account Center.");
-    return { token, username: user?.oauth?.github?.username || user?.handles?.github };
+    if (!user?.oauth?.github?.id && !user?.oauth?.github?.accessToken) {
+      throw new ApiError(400, "GitHub account not connected. Please connect from Account Center.");
+    }
+
+    const token = decryptSecret(user?.oauth?.github?.accessToken);
+    if (!token) {
+      throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.");
+    }
+
+    return {
+      token,
+      username: user?.oauth?.github?.username || user?.handles?.github || null,
+    };
   }
 
-  /** ── GraphQL contribution calendar ─────────────────────────────────── */
-  static async #fetchContributions(username, token) {
-    const query = `query($login: String!) {
-      user(login: $login) {
+  /** ── Paginated repository fetch (owner repos, up to 300) ───────────── */
+  static async #fetchAllRepos(token) {
+    const allRepos = [];
+    for (let page = 1; page <= MAX_REPO_PAGES; page++) {
+      const batch = await ghFetch(
+        `${GH_API}/user/repos`,
+        token,
+        { per_page: 100, page, sort: "updated", type: "owner" },
+        { critical: page === 1 }
+      );
+      if (!Array.isArray(batch)) {
+        if (page === 1) {
+          throw new ApiError(502, "Failed to fetch repositories from GitHub.");
+        }
+        break;
+      }
+      allRepos.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return allRepos;
+  }
+
+  /** ── GraphQL contribution calendar (uses `viewer` — never stale) ────── */
+  static async #fetchContributions(token) {
+    const query = `query {
+      viewer {
         contributionsCollection {
           totalCommitContributions
           totalPullRequestContributions
@@ -74,27 +229,43 @@ class GitHubService {
     try {
       const res = await axios.post(
         "https://api.github.com/graphql",
-        { query, variables: { login: username } },
-        { headers: ghHeaders(token) }
+        { query },
+        { timeout: GH_TIMEOUT_MS, headers: ghHeaders(token) }
       );
-      return res.data?.data?.user?.contributionsCollection || null;
-    } catch { return null; }
+      if (Array.isArray(res.data?.errors) && res.data.errors.length > 0) {
+        const msg = String(res.data.errors[0]?.message || "").toLowerCase();
+        if (msg.includes("rate limit")) {
+          throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.");
+        }
+        console.warn("[GitHub GraphQL] Partial/query errors:", res.data.errors.map((e) => e.message).join("; "));
+      }
+      return res.data?.data?.viewer?.contributionsCollection || null;
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      if (err.response?.status === 401) {
+        throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.");
+      }
+      if (isRateLimitError(err)) {
+        throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.");
+      }
+      return null;
+    }
   }
 
   /** ── Compute derived analytics scores ───────────────────────────────── */
-  static #computeMetrics({ repos, contributions, _events, prs, _issues }) {
+  static #computeMetrics({ repos, contributions, mergedPrs, allPrs }) {
     // --- Consistency score (0-100): based on active days in last 52 weeks
-    const days = contributions?.contributionCalendar?.weeks?.flatMap(w => w.contributionDays) || [];
-    const activeDays = days.filter(d => d.contributionCount > 0).length;
+    const days = contributions?.contributionCalendar?.weeks?.flatMap((w) => w.contributionDays) || [];
+    const activeDays = days.filter((d) => d.contributionCount > 0).length;
     const consistencyScore = Math.min(100, Math.round((activeDays / 365) * 100));
 
     // --- Streak (longest consecutive active days)
-    let best = 0, cur = 0;
+    let best = 0;
+    let cur = 0;
     for (const d of days) {
       cur = d.contributionCount > 0 ? cur + 1 : 0;
       if (cur > best) best = cur;
     }
-    const streak = best;
 
     // --- Collaboration score: PRs + reviews + issues opened relative to commits
     const totalCommits = contributions?.totalCommitContributions || 0;
@@ -105,33 +276,37 @@ class GitHubService {
       ((totalPRs * 3 + totalReviews * 2 + totalIssues) / Math.max(totalCommits + 1, 1)) * 100
     ));
 
-    // --- Open source score: repos with stars + forks + topics
-    const ownedRepos = repos?.filter(r => !r.fork) || [];
-    const starredRepos = ownedRepos.filter(r => r.stargazers_count > 0).length;
+    // --- Open source score: owned repos with stars
+    const ownedRepos = (repos || []).filter((r) => !r.fork);
+    const starredRepos = ownedRepos.filter((r) => r.stargazers_count > 0).length;
     const osScore = Math.min(100, Math.round(
       (starredRepos / Math.max(ownedRepos.length, 1)) * 100
     ));
 
-    // --- Language diversity
+    // --- Language diversity (owned repos only)
     const langs = {};
-    repos?.forEach(r => { if (r.language) langs[r.language] = (langs[r.language] || 0) + 1; });
+    ownedRepos.forEach((r) => {
+      if (r.language) langs[r.language] = (langs[r.language] || 0) + 1;
+    });
     const langCount = Object.keys(langs).length;
     const diversityScore = Math.min(100, langCount * 8);
 
-    // --- Merged PR ratio
-    const mergedPRs  = prs?.items?.filter(p => p.pull_request?.merged_at)?.length || 0;
-    const totalPRsSearch = prs?.total_count || 0;
-    const mergeRatio = totalPRsSearch > 0 ? Math.round((mergedPRs / totalPRsSearch) * 100) : null;
+    // --- Merged PR ratio (total merged / total authored PRs)
+    const mergedCount = mergedPrs?.total_count || 0;
+    const totalAuthoredCount = allPrs?.total_count || 0;
+    const mergeRatio = totalAuthoredCount > 0
+      ? Math.min(100, Math.round((mergedCount / totalAuthoredCount) * 100))
+      : null;
 
-    // --- Active days heatmap for chart
+    // --- Active days heatmap for chart (unique month-year labels across 52 weeks)
     const monthlyActivity = {};
-    days.forEach(d => {
+    days.forEach((d) => {
       const month = d.date.slice(0, 7);
       monthlyActivity[month] = (monthlyActivity[month] || 0) + d.contributionCount;
     });
     const activityByMonth = Object.entries(monthlyActivity)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([month, count]) => ({ month: month.slice(5), count }));
+      .map(([month, count]) => ({ month: formatMonthLabel(month), count }));
 
     return {
       consistencyScore,
@@ -140,45 +315,75 @@ class GitHubService {
       diversityScore,
       mergeRatio,
       activeDays,
-      longestStreak: streak,
+      longestStreak: best,
       totalCommits,
       totalPRs,
       totalReviews,
       totalIssues,
       activityByMonth,
-      langBreakdown: Object.entries(langs).sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count })),
+      langBreakdown: Object.entries(langs)
+        .sort((a, b) => b[1] - a[1])
+        .map(([name, count]) => ({ name, count })),
     };
   }
 
   /** ── Fetch and aggregate dashboard from GitHub API ──────────────────── */
-  static async #fetchDashboardData(userId, token, username) {
-    console.log(`[GitHub] ▶ Fetching fresh Dashboard data for @${username}`);
+  static async #fetchDashboardData(userId, token, storedUsername) {
+    // 1. Fetch authoritative live profile first so renamed handles never break sync
+    const rawProfile = await ghFetch(`${GH_API}/user`, token, {}, { critical: true });
+    if (!rawProfile || !rawProfile.login) {
+      throw new ApiError(502, "GitHub returned an incomplete user profile. Please try again.");
+    }
 
-    // Parallel fetch everything
+    const liveUsername = rawProfile.login;
+    const encodedUser = encodeURIComponent(liveUsername);
+
+    if (storedUsername && storedUsername !== liveUsername) {
+      User.findByIdAndUpdate(userId, {
+        $set: {
+          "oauth.github.username": liveUsername,
+          "oauth.github.profileUrl": rawProfile.html_url || `https://github.com/${liveUsername}`,
+          "handles.github": liveUsername,
+        }
+      }).catch((err) => console.warn("[GitHub] Failed to update renamed handle:", err.message));
+    }
+
+    console.log(`[GitHub] ▶ Fetching fresh Dashboard data for @${liveUsername}`);
+
+    // 2. Parallel fetch remaining GitHub endpoints
     const [
-      profile, orgs, repos, gists, starred,
+      orgs, repos, gists, starred,
       events, contributions,
-      prs, issues,
+      mergedPrs, allPrs, issues,
     ] = await Promise.all([
-      ghFetch(`${GH_API}/user`, token),
       ghFetch(`${GH_API}/user/orgs`, token, { per_page: 100 }),
-      ghFetch(`${GH_API}/user/repos`, token, { per_page: 100, sort: "updated", type: "owner" }),
-      ghFetch(`${GH_API}/users/${username}/gists`, token, { per_page: 30 }),
+      this.#fetchAllRepos(token),
+      ghFetch(`${GH_API}/users/${encodedUser}/gists`, token, { per_page: 30 }),
       ghFetch(`${GH_API}/user/starred`, token, { per_page: 30, sort: "created" }),
-      ghFetch(`${GH_API}/users/${username}/events`, token, { per_page: 100 }),
-      this.#fetchContributions(username, token),
-      ghSearch(`author:${username} type:pr is:merged`, token),
-      ghSearch(`author:${username} type:issue`, token),
+      ghFetch(`${GH_API}/users/${encodedUser}/events`, token, { per_page: 100 }),
+      this.#fetchContributions(token),
+      ghSearch(`author:${liveUsername} type:pr is:merged`, token, 20),
+      ghSearch(`author:${liveUsername} type:pr`, token, 1),
+      ghSearch(`author:${liveUsername} type:issue`, token, 20),
     ]);
 
-    // Per-repo language bytes (top 10 repos only, to avoid rate limit)
-    const topRepos = (repos || []).sort((a, b) => b.stargazers_count - a.stargazers_count).slice(0, 10);
+    const projectedRepos = (repos || []).map(projectRepo);
+    const ownedRepos = projectedRepos.filter((r) => !r.fork);
+    const forkedRepos = projectedRepos.filter((r) => r.fork);
+
+    // Per-repo language bytes (top 10 OWNED repos only, without mutating source array)
+    const topOwnedForLangs = [...ownedRepos]
+      .sort((a, b) => b.stargazers_count - a.stargazers_count)
+      .slice(0, 10);
     const repoLanguages = await Promise.all(
-      topRepos.map(r => ghFetch(`${GH_API}/repos/${r.full_name}/languages`, token)
-        .then(langs => ({ repo: r.name, langs: langs || {} })))
+      topOwnedForLangs.map((r) => {
+        const [owner, repoName] = String(r.full_name || "").split("/");
+        if (!owner || !repoName) return Promise.resolve({ repo: r.name, langs: {} });
+        const langUrl = `${GH_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/languages`;
+        return ghFetch(langUrl, token).then((langs) => ({ repo: r.name, langs: langs || {} }));
+      })
     );
 
-    // Aggregate bytes across all repos
     const langBytes = {};
     repoLanguages.forEach(({ langs }) => {
       Object.entries(langs).forEach(([lang, bytes]) => {
@@ -190,31 +395,34 @@ class GitHubService {
       .slice(0, 10)
       .map(([name, bytes]) => ({ name, bytes }));
 
-    // Repo stats
-    const ownedRepos   = (repos || []).filter(r => !r.fork);
-    const forkedRepos  = (repos || []).filter(r => r.fork);
-    const totalStars   = (repos || []).reduce((s, r) => s + r.stargazers_count, 0);
-    const totalForks   = (repos || []).reduce((s, r) => s + r.forks_count, 0);
-    const topByStars   = [...(repos || [])].sort((a, b) => b.stargazers_count - a.stargazers_count).slice(0, 10);
-    const recentlyPushed = [...(repos || [])].sort((a, b) => new Date(b.pushed_at) - new Date(a.pushed_at)).slice(0, 5);
+    const totalStars = ownedRepos.reduce((s, r) => s + r.stargazers_count, 0);
+    const totalForks = ownedRepos.reduce((s, r) => s + r.forks_count, 0);
+    const topByStars = [...ownedRepos].sort((a, b) => b.stargazers_count - a.stargazers_count).slice(0, 10);
+    const recentlyPushed = [...projectedRepos]
+      .sort((a, b) => new Date(b.pushed_at || 0) - new Date(a.pushed_at || 0))
+      .slice(0, 5);
 
-    // Starred repo topics analysis
     const starredTopics = {};
-    const starredLangs  = {};
-    (starred || []).forEach(r => {
+    const starredLangs = {};
+    const projectedStarred = (starred || []).slice(0, 30).map(projectRepo);
+    projectedStarred.forEach((r) => {
       if (r.language) starredLangs[r.language] = (starredLangs[r.language] || 0) + 1;
-      (r.topics || []).forEach(t => { starredTopics[t] = (starredTopics[t] || 0) + 1; });
+      (r.topics || []).forEach((t) => { starredTopics[t] = (starredTopics[t] || 0) + 1; });
     });
 
-    // Compute derived metrics
-    const metrics = this.#computeMetrics({ repos, contributions, events, prs, issues });
+    const metrics = this.#computeMetrics({
+      repos: projectedRepos,
+      contributions,
+      mergedPrs,
+      allPrs,
+    });
 
     console.log(`[GitHub] ✓ Complete`);
 
     return {
-      profile,
-      orgs:           orgs || [],
-      repos:          repos || [],
+      profile: projectProfile(rawProfile),
+      orgs: (orgs || []).map(projectOrg),
+      repos: projectedRepos,
       ownedRepos,
       forkedRepos,
       topByStars,
@@ -223,97 +431,155 @@ class GitHubService {
       totalForks,
       langByBytes,
       repoLanguages,
-      gists:          gists || [],
-      starred:        starred || [],
-      starredTopics:  Object.entries(starredTopics).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, c]) => ({ topic: t, count: c })),
-      starredLangs:   Object.entries(starredLangs).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, count]) => ({ name, count })),
-      events:         events || [],
+      gists: (gists || []).slice(0, 20).map(projectGist),
+      starred: projectedStarred,
+      starredTopics: Object.entries(starredTopics)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 12)
+        .map(([topic, count]) => ({ topic, count })),
+      starredLangs: Object.entries(starredLangs)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([name, count]) => ({ name, count })),
+      events: (events || []).slice(0, 30).map(projectEvent),
       contributions,
-      prs:            prs || { total_count: 0, items: [] },
-      issues:         issues || { total_count: 0, items: [] },
+      prs: {
+        total_count: mergedPrs?.total_count || 0,
+        total_authored: allPrs?.total_count || 0,
+        items: (mergedPrs?.items || []).slice(0, 20).map(projectIssueOrPr),
+      },
+      issues: {
+        total_count: issues?.total_count || 0,
+        items: (issues?.items || []).slice(0, 20).map(projectIssueOrPr),
+      },
       metrics,
     };
   }
 
-  /** ── Full dashboard (cached) ────────────────────────────────────────── */
-  static async getDashboard(userId) {
-    // Check if we have cached data for this user
-    let githubData = await GithubData.findOne({ userId });
-    
-    if (githubData && githubData.data) {
-      console.log(`[GitHub] ✓ Dashboard returned from cache for user ${userId}`);
+  static async #performDeduplicatedSync(userId, token, username) {
+    const key = String(userId);
+    if (inFlightSyncs.has(key)) {
+      return await inFlightSyncs.get(key);
+    }
+
+    const syncPromise = (async () => {
+      const data = await this.#fetchDashboardData(userId, token, username);
+      const now = new Date();
+      const githubData = await GithubData.findOneAndUpdate(
+        { userId },
+        { $set: { userId, data, lastSyncedAt: now } },
+        { upsert: true, new: true }
+      );
+      await User.findByIdAndUpdate(userId, {
+        $set: { "dashboardSummary.content": null, "dashboardSummary.lastGeneratedAt": null }
+      });
       return {
-        ...githubData.data,
-        lastSyncedAt: githubData.lastSyncedAt
+        ...data,
+        lastSyncedAt: githubData?.lastSyncedAt || now,
+        isStale: false,
+      };
+    })();
+
+    inFlightSyncs.set(key, syncPromise);
+    try {
+      return await syncPromise;
+    } finally {
+      inFlightSyncs.delete(key);
+    }
+  }
+
+  /** ── Full dashboard (cached with TTL) ───────────────────────────────── */
+  static async getDashboard(userId) {
+    // Always verify GitHub is connected before returning cached data
+    const { token, username } = await this.#getToken(userId);
+
+    const cached = await GithubData.findOne({ userId }).lean();
+    const hasValidCache = Boolean(cached?.data?.profile?.login);
+    const cacheAge = cached?.lastSyncedAt ? Date.now() - new Date(cached.lastSyncedAt).getTime() : Infinity;
+
+    if (hasValidCache && cacheAge < GITHUB_CACHE_TTL_MS) {
+      return {
+        ...cached.data,
+        lastSyncedAt: cached.lastSyncedAt,
+        isStale: false,
       };
     }
 
-    // If no cache, fetch fresh data and store it
-    const { token, username } = await this.#getToken(userId);
-    const data = await this.#fetchDashboardData(userId, token, username);
-    
-    await GithubData.findOneAndUpdate(
-      { userId },
-      { userId, data, lastSyncedAt: new Date() },
-      { upsert: true, new: true }
-    );
-
-    return {
-      ...data,
-      lastSyncedAt: new Date()
-    };
+    try {
+      return await this.#performDeduplicatedSync(userId, token, username);
+    } catch (err) {
+      // Never hide invalid/revoked token errors — surface them so user can reconnect
+      if (err instanceof ApiError && err.statusCode === 401) {
+        throw err;
+      }
+      if (hasValidCache) {
+        console.warn(`[GitHub] Serving stale cache for user ${userId}: ${err.message}`);
+        return {
+          ...cached.data,
+          lastSyncedAt: cached.lastSyncedAt,
+          isStale: true,
+        };
+      }
+      throw err;
+    }
   }
 
   /** ── Manual Sync Dashboard ─────────────────────────────────────────── */
   static async syncDashboard(userId) {
     const { token, username } = await this.#getToken(userId);
-    const data = await this.#fetchDashboardData(userId, token, username);
-    
-    const githubData = await GithubData.findOneAndUpdate(
-      { userId },
-      { userId, data, lastSyncedAt: new Date() },
-      { upsert: true, new: true }
-    );
+    return await this.#performDeduplicatedSync(userId, token, username);
+  }
 
-    return {
-      ...data,
-      lastSyncedAt: githubData.lastSyncedAt
-    };
+  /** ── Disconnect GitHub (local accounts only) ───────────────────────── */
+  static async disconnect(userId) {
+    const user = await User.findById(userId).select("authProvider oauth.github.id").lean();
+    if (!user) {
+      throw new ApiError(404, "User not found.");
+    }
+    if (user.authProvider === "github") {
+      throw new ApiError(400, "Cannot disconnect GitHub from an account created with GitHub sign-in.");
+    }
+
+    await Promise.all([
+      User.findByIdAndUpdate(userId, {
+        $unset: { "oauth.github": "", "handles.github": "" },
+        $set: { "dashboardSummary.content": null, "dashboardSummary.lastGeneratedAt": null },
+      }),
+      GithubData.deleteOne({ userId }),
+    ]);
+
+    return { message: "GitHub account disconnected successfully." };
   }
 
   static async getProfile(userId) {
-    const { token } = await this.#getToken(userId);
-    const [profile, orgs] = await Promise.all([
-      ghFetch(`${GH_API}/user`, token),
-      ghFetch(`${GH_API}/user/orgs`, token, { per_page: 100 }),
-    ]);
-    return { profile, orgs: orgs || [] };
+    const dashboard = await this.getDashboard(userId);
+    return { profile: dashboard.profile, orgs: dashboard.orgs || [] };
   }
 
   static async getRepositories(userId) {
-    const { token } = await this.#getToken(userId);
-    const repos = await ghFetch(`${GH_API}/user/repos`, token, { per_page: 100, sort: "updated", type: "owner" });
-    const totalStars = (repos || []).reduce((s, r) => s + r.stargazers_count, 0);
-    const totalForks = (repos || []).reduce((s, r) => s + r.forks_count, 0);
-    const langs = {};
-    (repos || []).forEach(r => { if (r.language) langs[r.language] = (langs[r.language] || 0) + 1; });
+    const dashboard = await this.getDashboard(userId);
     return {
-      repos: repos || [],
-      languages: Object.entries(langs).sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count })),
-      topByStars: [...(repos || [])].sort((a, b) => b.stargazers_count - a.stargazers_count).slice(0, 10),
-      totalStars, totalForks,
+      repos: dashboard.repos || [],
+      languages: dashboard.metrics?.langBreakdown || [],
+      topByStars: dashboard.topByStars || [],
+      totalStars: dashboard.totalStars || 0,
+      totalForks: dashboard.totalForks || 0,
     };
   }
 
   static async getContributions(userId) {
-    const { token, username } = await this.#getToken(userId);
-    return this.#fetchContributions(username, token);
+    const dashboard = await this.getDashboard(userId);
+    return dashboard.contributions || null;
   }
 
   static async getActivity(userId) {
-    const { token, username } = await this.#getToken(userId);
-    const events = await ghFetch(`${GH_API}/users/${username}/events`, token, { per_page: 100 });
-    return events || [];
+    const dashboard = await this.getDashboard(userId);
+    return dashboard.events || [];
+  }
+
+  // Test helpers (pure computation)
+  static _testComputeMetrics(args) {
+    return this.#computeMetrics(args);
   }
 }
 

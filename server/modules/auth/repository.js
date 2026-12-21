@@ -77,10 +77,43 @@ class AuthRepository {
     if (githubIdentity.accessToken) {
       updateData["oauth.github.accessToken"] = githubIdentity.accessToken;
     }
+    if (githubIdentity.lastActive) {
+      updateData["activity.lastActive"] = githubIdentity.lastActive;
+    }
 
     return await User.findByIdAndUpdate(
       userId,
-      updateData,
+      { $set: updateData },
+      { new: true, runValidators: true }
+    );
+  }
+
+  static async claimUnverifiedLocalAccountForGithub(userId, { hashedPassword, githubIdentity = {} }) {
+    const setData = {
+      password:                   hashedPassword,
+      authProvider:               "github",
+      isVerified:                 true,
+      "oauth.github.id":          githubIdentity.id,
+      "oauth.github.username":    githubIdentity.username,
+      "oauth.github.profileUrl":  githubIdentity.profileUrl,
+      "handles.github":           githubIdentity.username,
+      "activity.lastActive":      new Date(),
+    };
+
+    if (githubIdentity.avatarUrl) {
+      setData["profile.avatar"] = githubIdentity.avatarUrl;
+    }
+    if (githubIdentity.accessToken) {
+      setData["oauth.github.accessToken"] = githubIdentity.accessToken;
+    }
+
+    return await User.findByIdAndUpdate(
+      userId,
+      {
+        $set: setData,
+        $unset: { "security.refreshTokenHash": "" },
+        $inc: { "security.tokenVersion": 1 }
+      },
       { new: true, runValidators: true }
     );
   }

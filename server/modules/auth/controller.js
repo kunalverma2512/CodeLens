@@ -4,6 +4,9 @@ import AuthService from "./service.js";
 import {
   setAuthCookies,
   clearAuthCookies,
+  setGithubOAuthNonceCookie,
+  clearGithubOAuthNonceCookie,
+  GITHUB_OAUTH_NONCE_COOKIE,
   verifyToken,
   verifyRefreshToken,
   generateAccessToken,
@@ -225,11 +228,12 @@ class AuthController {
   static async startGithubAuth(req, res, next) {
     try {
       const { redirectPath } = req.validatedQuery || req.query;
-      const authUrl = AuthService.getGithubAuthorizationUrl({
+      const { url, nonce } = AuthService.getGithubAuthorizationUrl({
         mode: "login",
         redirectPath
       });
-      return res.redirect(authUrl);
+      setGithubOAuthNonceCookie(res, nonce);
+      return res.redirect(url);
     } catch (error) {
       next(error);
     }
@@ -242,10 +246,11 @@ class AuthController {
   static async startGithubConnect(req, res, next) {
     try {
       const { redirectPath } = req.validatedQuery || req.query;
-      const url = AuthService.getGithubConnectUrl({
+      const { url, nonce } = AuthService.getGithubConnectUrl({
         userId: req.user._id,
         redirectPath
       });
+      setGithubOAuthNonceCookie(res, nonce);
       return res.status(200).json(ApiResponse.success("GitHub connect URL generated", { url }));
     } catch (error) {
       next(error);
@@ -254,14 +259,47 @@ class AuthController {
 
   /**
    * GET /api/auth/github/callback
-   * GitHub redirects here after user authorizes the OAuth app.
+   * GitHub redirects here after user authorizes (or cancels) the OAuth app.
    */
   static async githubCallback(req, res, _next) {
-    const fallbackBase = process.env.CLIENT_URL || "http://localhost:5173";
+    const fallbackBase = (process.env.CLIENT_URL || "http://localhost:5173").trim().replace(/\/+$/, "");
+    const nonceCookie = req.cookies?.[GITHUB_OAUTH_NONCE_COOKIE];
+    clearGithubOAuthNonceCookie(res);
+
+    const rawState = typeof req.query?.state === "string" ? req.query.state : "";
+    const stateMode = AuthService.peekGithubStateMode(rawState);
+    const errorPath = stateMode === "connect" ? "/account-center" : "/login";
+
+    const buildSafeErrorRedirect = (message) => {
+      const redirect = new URL(errorPath, fallbackBase);
+      if (redirect.origin !== new URL(fallbackBase).origin) {
+        return `${fallbackBase}/login?githubAuthError=${encodeURIComponent(message)}`;
+      }
+      redirect.searchParams.set("githubAuthError", message);
+      return redirect.toString();
+    };
+
+    // Handle user clicking "Cancel" on GitHub's consent screen cleanly
+    if (req.query?.error) {
+      const errMsg = req.query.error === "access_denied"
+        ? "GitHub authorization was cancelled."
+        : "GitHub authorization failed. Please try again.";
+      return res.redirect(buildSafeErrorRedirect(errMsg));
+    }
+
+    const code = typeof req.query?.code === "string" ? req.query.code.trim() : "";
+    if (!code || !rawState) {
+      return res.redirect(buildSafeErrorRedirect("Missing GitHub authorization code or state."));
+    }
 
     try {
-      const { code, state } = req.validatedQuery || req.query;
-      const result = await AuthService.handleGithubCallback({ code, state });
+      const authenticatedUserId = AuthController.#extractActiveUserIdForCallback(req);
+      const result = await AuthService.handleGithubCallback({
+        code,
+        state: rawState,
+        nonceCookie,
+        authenticatedUserId
+      });
 
       if (result.mode === "login") {
         // Store hashed refresh token for revocation support
@@ -277,16 +315,34 @@ class AuthController {
       if (!isSafeClientError) {
         console.error("[GitHub Callback Error]", error);
       }
-      const fallbackErrorRedirect = new URL("/login", fallbackBase);
-      fallbackErrorRedirect.searchParams.set(
-        "githubAuthError",
-        isSafeClientError ? error.message : "GitHub authentication failed"
+      return res.redirect(
+        buildSafeErrorRedirect(isSafeClientError ? error.message : "GitHub authentication failed")
       );
-      return res.redirect(fallbackErrorRedirect.toString());
     }
   }
 
   // ── Private Helpers ──────────────────────────────────────────────────────────
+
+  static #extractActiveUserIdForCallback(req) {
+    // Only accept strictly non-expired, cryptographically valid session cookies
+    const candidates = [
+      { token: req.cookies?.accessToken, verifier: verifyToken },
+      { token: req.cookies?.refreshToken, verifier: verifyRefreshToken }
+    ];
+
+    for (const { token, verifier } of candidates) {
+      if (!token) continue;
+      try {
+        const decoded = verifier(token);
+        const userId = decoded?.userId || decoded?.id || decoded?._id;
+        if (userId) return String(userId);
+      } catch {
+        // Try next candidate
+      }
+    }
+
+    return null;
+  }
 
   static #extractVerifiedUserIdForLogout(req) {
     if (req.user?._id) {

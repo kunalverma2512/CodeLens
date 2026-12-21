@@ -28,6 +28,7 @@ export const apiLimiter = rateLimit({
 export const githubSyncLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 1, // Limit each IP/user to 1 request per `window`
+  skipFailedRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
   message: {

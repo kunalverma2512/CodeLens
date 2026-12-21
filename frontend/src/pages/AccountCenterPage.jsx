@@ -3,6 +3,22 @@ import { useState, useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { deleteAccount } from "../services/userService";
 import { getGithubConnectUrl } from "../services/authService";
+import { disconnectGitHub } from "../services/githubService";
+
+const sanitizeExternalUrl = (raw) => {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -96,23 +112,21 @@ function AuthMethodCard({ user }) {
 
 // ── GitHub Connection Card ────────────────────────────────────────────────────
 
-function GitHubCard({ user }) {
+function GitHubCard({ user, onRefreshUser }) {
   const ghIdentity   = user?.oauth?.github;
   const isConnected  = !!ghIdentity?.id;
+  const isGithubAuth = user?.authProvider === "github";
   const ghUsername   = ghIdentity?.username || user?.handles?.github;
   const ghAvatar     = user?.profile?.avatar;
+  const safeProfileUrl = sanitizeExternalUrl(ghIdentity?.profileUrl);
   const [msg, setMsg] = useState("");
-
   const [connectLoading, setConnectLoading] = useState(false);
+  const [disconnectLoading, setDisconnectLoading] = useState(false);
 
   const handleConnect = async () => {
     setConnectLoading(true);
     setMsg("");
     try {
-      // IMPORTANT: We call our API first (cookies sent automatically via withCredentials).
-      // The server verifies auth via cookie and returns the GitHub OAuth URL as JSON.
-      // Then we navigate to it — this avoids the Authorization header problem
-      // that caused the old "Access denied. No token provided." error.
       const url = await getGithubConnectUrl("/account-center");
       if (url) {
         window.location.href = url;
@@ -126,8 +140,22 @@ function GitHubCard({ user }) {
     }
   };
 
-  const handleDisconnect = () => {
-    setMsg("Disconnect feature coming soon — contact support to unlink.");
+  const handleDisconnect = async () => {
+    if (isGithubAuth) {
+      setMsg("Cannot disconnect GitHub from an account created with GitHub sign-in.");
+      return;
+    }
+    setDisconnectLoading(true);
+    setMsg("");
+    try {
+      await disconnectGitHub();
+      await onRefreshUser?.();
+      setMsg("GitHub account disconnected successfully.");
+    } catch (err) {
+      setMsg(err?.response?.data?.message || "Failed to disconnect GitHub. Please try again.");
+    } finally {
+      setDisconnectLoading(false);
+    }
   };
 
   return (
@@ -162,9 +190,9 @@ function GitHubCard({ user }) {
             <div>
               <p className="text-xs font-black uppercase tracking-widest text-gray-500">Connected as</p>
               <p className="text-xl font-black uppercase tracking-tighter">@{ghUsername}</p>
-              {ghIdentity?.profileUrl && (
+              {safeProfileUrl && (
                 <a
-                  href={ghIdentity.profileUrl}
+                  href={safeProfileUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-xs font-black uppercase tracking-widest text-black underline underline-offset-4 decoration-[2px] hover:text-gray-600"
@@ -188,10 +216,19 @@ function GitHubCard({ user }) {
               View GitHub Intelligence
             </Link>
             <button
-              onClick={handleDisconnect}
-              className="px-6 py-4 border-[3px] border-gray-400 text-gray-500 text-sm font-black uppercase tracking-widest hover:border-black hover:text-black transition-colors"
+              onClick={handleConnect}
+              disabled={connectLoading}
+              className="px-6 py-4 border-[3px] border-black text-black text-sm font-black uppercase tracking-widest hover:bg-black hover:text-white transition-colors disabled:opacity-50"
             >
-              Disconnect
+              {connectLoading ? "Reconnecting..." : "Reconnect"}
+            </button>
+            <button
+              onClick={handleDisconnect}
+              disabled={disconnectLoading || isGithubAuth}
+              title={isGithubAuth ? "Primary sign-in provider cannot be disconnected" : "Disconnect GitHub"}
+              className="px-6 py-4 border-[3px] border-gray-400 text-gray-500 text-sm font-black uppercase tracking-widest hover:border-black hover:text-black transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {disconnectLoading ? "Disconnecting..." : "Disconnect"}
             </button>
           </div>
         </>
@@ -350,22 +387,31 @@ function DangerZone({ onLogout }) {
 export default function AccountCenterPage() {
   const { user, logout, refreshUser } = useAuth();
   const [searchParams]    = useSearchParams();
-  const [banner, setBanner] = useState("");
+  const [banner, setBanner] = useState({ type: "", text: "" });
 
-  // Backend redirects here after GitHub connect: /account-center?githubStatus=connected
+  // Backend redirects here after GitHub connect:
+  //   Success: /account-center?githubStatus=connected&githubUsername=...
+  //   Error:   /account-center?githubAuthError=...
   useEffect(() => {
-    const status   = searchParams.get("githubStatus");
-    const username = searchParams.get("githubUsername");
+    const status    = searchParams.get("githubStatus");
+    const username  = searchParams.get("githubUsername");
+    const authError = searchParams.get("githubAuthError");
 
     if (status === "connected") {
-      setBanner(`GitHub account @${username || "connected"} linked successfully!`);
-      // Refresh user profile via /auth/me so the card shows the new GitHub identity
-      // WITHOUT needing a full page refresh
+      setBanner({
+        type: "success",
+        text: `GitHub account @${username || "connected"} linked successfully!`
+      });
       refreshUser().catch(() => {});
-      // Clean URL
+      window.history.replaceState({}, "", "/account-center");
+    } else if (authError) {
+      setBanner({
+        type: "error",
+        text: authError
+      });
       window.history.replaceState({}, "", "/account-center");
     }
-  }, [searchParams]);
+  }, [searchParams, refreshUser]);
 
   return (
     <div className="w-full flex-1 bg-white px-4 sm:px-6 md:px-8 py-12 sm:py-16">
@@ -384,13 +430,17 @@ export default function AccountCenterPage() {
           </p>
         </header>
 
-        {/* ── Success banner ────────────────────────────────────────── */}
-        {banner && (
-          <div className="mb-8 border-[4px] border-black bg-black text-white px-6 py-4 flex items-center justify-between gap-4">
-            <p className="font-black uppercase tracking-widest text-sm">{banner}</p>
+        {/* ── Status banner ────────────────────────────────────────── */}
+        {banner.text && (
+          <div
+            className={`mb-8 border-[4px] border-black px-6 py-4 flex items-center justify-between gap-4 ${
+              banner.type === "error" ? "bg-[#ffeb3b] text-black" : "bg-black text-white"
+            }`}
+          >
+            <p className="font-black uppercase tracking-widest text-sm">{banner.text}</p>
             <button
-              onClick={() => setBanner("")}
-              className="text-white font-black text-lg leading-none hover:text-gray-300"
+              onClick={() => setBanner({ type: "", text: "" })}
+              className="font-black text-lg leading-none hover:opacity-70"
               aria-label="Dismiss"
             >
               ✕
@@ -427,7 +477,7 @@ export default function AccountCenterPage() {
         {/* ── Card Grid ────────────────────────────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <AuthMethodCard user={user} />
-          <GitHubCard     user={user} />
+          <GitHubCard     user={user} onRefreshUser={refreshUser} />
           <CodeforcesCard user={user} />
           <DangerZone onLogout={logout} />
         </div>

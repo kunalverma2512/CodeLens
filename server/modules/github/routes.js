@@ -34,4 +34,7 @@ router.get("/contributions", GitHubController.getContributions);
 /** GET /api/github/activity */
 router.get("/activity", GitHubController.getActivity);
 
+/** DELETE /api/github/disconnect */
+router.delete("/disconnect", GitHubController.disconnect);
+
 export default router;
