@@ -4,6 +4,7 @@ import { sanitizeAuthQueryError } from "./authErrorMessages";
 describe("sanitizeAuthQueryError", () => {
   it("returns empty string for empty or non-string values", () => {
     expect(sanitizeAuthQueryError("")).toBe("");
+    expect(sanitizeAuthQueryError("   ")).toBe("");
     expect(sanitizeAuthQueryError(null)).toBe("");
     expect(sanitizeAuthQueryError(undefined)).toBe("");
   });
@@ -34,7 +35,7 @@ describe("sanitizeAuthQueryError", () => {
     ).toBe("Your GitHub sign-in session expired. Please try again.");
     expect(
       sanitizeAuthQueryError("Missing GitHub authorization code or state.")
-    ).toBe("Your GitHub sign-in session expired. Please try again.");
+    ).toBe("GitHub authorization was incomplete. Please try again.");
   });
 
   it("replaces spoofed/phishing query strings with a generic fallback", () => {
