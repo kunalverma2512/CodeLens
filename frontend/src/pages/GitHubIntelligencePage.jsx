@@ -4,8 +4,9 @@ import { getGitHubDashboard, syncGitHubDashboard } from "../services/githubServi
 import {
   StatCard, ScoreMeter, LangBytesChart, ActivityChart,
   ContribHeatmap, TopReposTable, ActivityFeed,
-  GistsPanel, StarredInsights, OrgsPanel, PRFootprint, fmt,
+  GistsPanel, StarredInsights, OrgsPanel, PRFootprint,
 } from "../components/github/GitHubComponents";
+import { fmt } from "../components/github/githubUtils";
 
 // ── Loading ───────────────────────────────────────────────────────────────────
 function Skeleton() {
@@ -264,7 +265,7 @@ export default function GitHubIntelligencePage() {
   if (!data) return <NotConnected />;
 
   const {
-    profile, orgs, repos, ownedRepos, forkedRepos, topByStars,
+    profile, orgs, ownedRepos, forkedRepos, topByStars,
     totalStars, totalForks, langByBytes, contributions, events,
     gists, starred, starredTopics, starredLangs,
     prs, issues, metrics,

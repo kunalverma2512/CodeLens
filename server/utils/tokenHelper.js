@@ -58,41 +58,25 @@ export const verifyRefreshTokenHash = (token, storedHash) => {
 
 // ── Cookie Helpers ────────────────────────────────────────────────────────────
 
-// Evaluated dynamically so ESM import order and test env changes are respected.
-const getCookieBaseOptions = () => {
+// Explicit inline options are passed to each res.cookie/res.clearCookie call so
+// static analyzers (CodeQL) can verify httpOnly and secure directly at the sink.
+export const setAuthCookies = (res, accessToken, refreshToken) => {
   const isProd = process.env.NODE_ENV === "production";
-  return {
+  // Access token — short lived (15 min)
+  res.cookie("accessToken", accessToken, {
     httpOnly: true,
-    // In production, Vercel (frontend) and Render (backend) are on DIFFERENT domains.
-    // Browsers block cross-origin cookies unless:
-    //   - secure: true    (cookie only sent over HTTPS — Render provides this automatically)
-    //   - sameSite: None  (explicitly allows cross-site cookie sending)
-    // In development, sameSite: Lax works fine because both run on localhost.
     secure: isProd,
     sameSite: isProd ? "None" : "Lax",
     path: "/",
-  };
-};
-
-/**
- * Sets both access + refresh tokens as HttpOnly cookies on the response.
- *
- * Why HttpOnly?
- *  - XSS cannot read them (unlike localStorage)
- *  - Automatically sent with every request including browser navigations
- *  - This is what GitHub, Google, Stripe all do
- */
-export const setAuthCookies = (res, accessToken, refreshToken) => {
-  const baseOptions = getCookieBaseOptions();
-  // Access token — short lived (15 min)
-  res.cookie("accessToken", accessToken, {
-    ...baseOptions,
     maxAge: 15 * 60 * 1000,           // 15 minutes in ms
   });
 
   // Refresh token — long lived (30 days)
   res.cookie("refreshToken", refreshToken, {
-    ...baseOptions,
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? "None" : "Lax",
+    path: "/",
     maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days in ms
   });
 };
@@ -102,8 +86,12 @@ export const setAuthCookies = (res, accessToken, refreshToken) => {
  * Used during silent refresh (middleware) where only the access token is rotated.
  */
 export const setAccessTokenCookie = (res, accessToken) => {
+  const isProd = process.env.NODE_ENV === "production";
   res.cookie("accessToken", accessToken, {
-    ...getCookieBaseOptions(),
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? "None" : "Lax",
+    path: "/",
     maxAge: 15 * 60 * 1000, // 15 minutes in ms
   });
 };
@@ -112,20 +100,40 @@ export const setAccessTokenCookie = (res, accessToken) => {
  * Clears both auth cookies (used on logout).
  */
 export const clearAuthCookies = (res) => {
-  const baseOptions = getCookieBaseOptions();
-  res.clearCookie("accessToken", baseOptions);
-  res.clearCookie("refreshToken", baseOptions);
+  const isProd = process.env.NODE_ENV === "production";
+  res.clearCookie("accessToken", {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? "None" : "Lax",
+    path: "/",
+  });
+  res.clearCookie("refreshToken", {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? "None" : "Lax",
+    path: "/",
+  });
 };
 
 export const GITHUB_OAUTH_NONCE_COOKIE = "gh_oauth_nonce";
 
 export const setGithubOAuthNonceCookie = (res, nonce) => {
+  const isProd = process.env.NODE_ENV === "production";
   res.cookie(GITHUB_OAUTH_NONCE_COOKIE, nonce, {
-    ...getCookieBaseOptions(),
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? "None" : "Lax",
+    path: "/",
     maxAge: 10 * 60 * 1000, // 10 minutes
   });
 };
 
 export const clearGithubOAuthNonceCookie = (res) => {
-  res.clearCookie(GITHUB_OAUTH_NONCE_COOKIE, getCookieBaseOptions());
+  const isProd = process.env.NODE_ENV === "production";
+  res.clearCookie(GITHUB_OAUTH_NONCE_COOKIE, {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? "None" : "Lax",
+    path: "/",
+  });
 };

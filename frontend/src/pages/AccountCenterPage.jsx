@@ -20,25 +20,6 @@ const sanitizeExternalUrl = (raw) => {
   }
 };
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-const RANK_COLORS = {
-  "legendary grandmaster": "text-red-600",
-  "international grandmaster": "text-red-500",
-  grandmaster: "text-red-400",
-  "international master": "text-orange-500",
-  master: "text-orange-400",
-  "candidate master": "text-purple-600",
-  expert: "text-blue-600",
-  specialist: "text-cyan-600",
-  pupil: "text-green-600",
-  newbie: "text-gray-500",
-  unrated: "text-gray-400",
-};
-
-const rankColor = (rank = "") =>
-  RANK_COLORS[(rank || "").toLowerCase()] || "text-black";
-
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function SectionLabel({ text }) {
@@ -331,7 +312,7 @@ function DangerZone({ onLogout }) {
     try {
       await deleteAccount();
       onLogout(); // Logs the user out and redirects to login
-    } catch (err) {
+    } catch {
       alert("Failed to delete account. Please try again later.");
       setLoading(false);
       setConfirm(false);
@@ -387,28 +368,37 @@ function DangerZone({ onLogout }) {
 export default function AccountCenterPage() {
   const { user, logout, refreshUser } = useAuth();
   const [searchParams]    = useSearchParams();
-  const [banner, setBanner] = useState({ type: "", text: "" });
+  const [banner, setBanner] = useState(() => {
+    const status    = searchParams.get("githubStatus");
+    const username  = searchParams.get("githubUsername");
+    const authError = searchParams.get("githubAuthError");
+
+    if (status === "connected") {
+      return {
+        type: "success",
+        text: `GitHub account @${username || "connected"} linked successfully!`
+      };
+    }
+    if (authError) {
+      return {
+        type: "error",
+        text: authError
+      };
+    }
+    return { type: "", text: "" };
+  });
 
   // Backend redirects here after GitHub connect:
   //   Success: /account-center?githubStatus=connected&githubUsername=...
   //   Error:   /account-center?githubAuthError=...
   useEffect(() => {
     const status    = searchParams.get("githubStatus");
-    const username  = searchParams.get("githubUsername");
     const authError = searchParams.get("githubAuthError");
 
     if (status === "connected") {
-      setBanner({
-        type: "success",
-        text: `GitHub account @${username || "connected"} linked successfully!`
-      });
       refreshUser().catch(() => {});
       window.history.replaceState({}, "", "/account-center");
     } else if (authError) {
-      setBanner({
-        type: "error",
-        text: authError
-      });
       window.history.replaceState({}, "", "/account-center");
     }
   }, [searchParams, refreshUser]);
