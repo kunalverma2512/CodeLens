@@ -31,13 +31,6 @@ const userSchema = new mongoose.Schema({
     }
   },
 
-  // Stats References (decoupled)
-  stats: {
-    cpStats: { type: mongoose.Schema.Types.ObjectId, ref: "CPStats" },
-    githubStats: { type: mongoose.Schema.Types.ObjectId, ref: "GithubStats" },
-    analytics: { type: mongoose.Schema.Types.ObjectId, ref: "Analytics" }
-  },
-
   // Goals
   goals: [{
     title: String,

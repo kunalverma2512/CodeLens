@@ -5,14 +5,6 @@ class UserRepository {
     return await User.findById(id).select("-password");
   }
 
-  static async findByIdWithDetails(id) {
-    return await User.findById(id)
-      .select("-password")
-      .populate("stats.cpStats")
-      .populate("stats.githubStats")
-      .populate("stats.analytics");
-  }
-
   static async updateProfile(id, updateData) {
     return await User.findByIdAndUpdate(
       id,

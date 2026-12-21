@@ -21,15 +21,15 @@ export function sanitizeAuthQueryError(rawError) {
   if (normalized.includes("already exists") || normalized.includes("log in with your email")) {
     return "An account with this email already exists. Please sign in with your email and connect GitHub from Account Center.";
   }
+  if (normalized.includes("missing")) {
+    return "GitHub authorization was incomplete. Please try again.";
+  }
   if (
     normalized.includes("expired") ||
     normalized.includes("state") ||
     normalized.includes("session")
   ) {
     return "Your GitHub sign-in session expired. Please try again.";
-  }
-  if (normalized.includes("missing")) {
-    return "GitHub authorization was incomplete. Please try again.";
   }
 
   return "GitHub authentication could not be completed. Please try again.";

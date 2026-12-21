@@ -22,3 +22,10 @@ gitubAuthCrationJourney.md
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+
+# Coverage
+coverage/
+
+# Editor / scratch
+.kilo/
+project-structure*.txt

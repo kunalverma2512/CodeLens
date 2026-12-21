@@ -17,8 +17,8 @@ module.exports = {
       },
     },
     upload: {
-      // Upload report to a temporary public URL provided by Google for viewing
-      target: 'temporary-public-storage',
+      target: 'filesystem',
+      outputDir: '.lighthouseci',
     },
   },
 };
