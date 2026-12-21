@@ -2,8 +2,9 @@ import { useState, useEffect } from "react";
 import { Link, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import * as authService from "../services/authService";
+import { sanitizeAuthQueryError } from "../utils/authErrorMessages";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL;
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 
 /**
  * Scores a password 0-5 based on length, case mix, numbers, and symbols.
@@ -100,27 +101,35 @@ function StrengthCheckItem({ ok, children }) {
 }
 
 export default function SignupPage() {
-  const [step, setStep] = useState(1);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [otp, setOtp] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
-  const [isEmailValid, setIsEmailValid] = useState(true);
-
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+
+  const skipToStep2 = Boolean(location.state?.skipToStep2 && location.state?.email);
+  const [step, setStep] = useState(() => (skipToStep2 ? 2 : 1));
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState(() => (skipToStep2 ? location.state.email : ""));
+  const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [error, setError] = useState(() =>
+    sanitizeAuthQueryError(searchParams.get("githubAuthError") || searchParams.get("error"))
+  );
+  const [loading, setLoading] = useState(false);
+  const [cooldown, setCooldown] = useState(() => (skipToStep2 ? 60 : 0));
+  const [isEmailValid, setIsEmailValid] = useState(true);
+
   const isPasswordValid = password.length >= 6;
 
-  // Show GitHub OAuth errors forwarded from the callback
+  // Strip transient router state / error query params after reading them on mount
   useEffect(() => {
-    const ghError = searchParams.get("githubAuthError") || searchParams.get("error");
-    if (ghError) setError(decodeURIComponent(ghError));
-  }, [searchParams]);
+    const hasQueryError = Boolean(
+      searchParams.get("githubAuthError") || searchParams.get("error")
+    );
+    if (skipToStep2 || hasQueryError) {
+      window.history.replaceState({}, document.title, "/signup");
+    }
+  }, [skipToStep2, searchParams]);
 
   // If already authenticated, redirect away from signup
   useEffect(() => {
@@ -128,22 +137,6 @@ export default function SignupPage() {
       navigate('/dashboard', { replace: true });
     }
   }, [isAuthenticated, navigate]);
-
-  // Handle redirect from LoginPage when user is unverified.
-  // LoginPage sends: navigate('/signup', { state: { email, skipToStep2: true } })
-  // We jump directly to Step 2 (OTP entry) with their email pre-filled.
-  // The OTP was already re-sent by LoginPage before navigating here.
-  useEffect(() => {
-    const state = location.state;
-    if (state?.skipToStep2 && state?.email) {
-      setEmail(state.email);
-      setStep(2);
-      setCooldown(60); // OTP was just sent — enforce cooldown immediately
-      // Clear router state so browser back/forward doesn't replay this
-      window.history.replaceState({}, document.title);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     let timer;

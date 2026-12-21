@@ -117,7 +117,7 @@ export default function ForgotPassword() {
     setLoading(true);
 
     try {
-      await authService.resendOtp(email, 'reset');
+      await authService.resendOtp(email.trim(), 'forgot-password');
       setCooldown(60);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to resend OTP');

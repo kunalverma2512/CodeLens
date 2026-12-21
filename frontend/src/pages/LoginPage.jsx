@@ -2,13 +2,20 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import * as authService from '../services/authService';
+import { sanitizeAuthQueryError } from '../utils/authErrorMessages';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL;
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 export default function LoginPage() {
+  const { login, isAuthenticated } = useAuth();
+  const navigate                   = useNavigate();
+  const [searchParams]             = useSearchParams();
+
   const [email, setEmail]               = useState('');
   const [password, setPassword]         = useState('');
-  const [error, setError]               = useState('');
+  const [error, setError]               = useState(() =>
+    sanitizeAuthQueryError(searchParams.get('githubAuthError') || searchParams.get('error'))
+  );
   const [loading, setLoading]           = useState(false);
 
   // ── Unverified-email recovery state ────────────────────────────────────────
@@ -17,15 +24,10 @@ export default function LoginPage() {
   const [resendSuccess, setResendSuccess]   = useState(false);
   const [cooldown, setCooldown]             = useState(0);
 
-  const { login, isAuthenticated } = useAuth();
-  const navigate                   = useNavigate();
-  const [searchParams]             = useSearchParams();
-
-  // Show GitHub OAuth errors forwarded via query param from the callback
+  // Strip GitHub OAuth error query params after reading them on mount
   useEffect(() => {
-    const ghError = searchParams.get('githubAuthError') || searchParams.get('error');
-    if (ghError) {
-      setError(decodeURIComponent(ghError));
+    if (searchParams.get('githubAuthError') || searchParams.get('error')) {
+      window.history.replaceState({}, '', '/login');
     }
   }, [searchParams]);
 

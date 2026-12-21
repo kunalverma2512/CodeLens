@@ -12,8 +12,8 @@ import {
 const router = Router();
 
 // All routes require authenticated user
-router.use(authMiddleware);
 router.use(csrfProtection);
+router.use(authMiddleware);
 
 // ── Connection Flow ──────────────────────────────────────────────────────────
 // Step 1: supply handle → get back verification code to set as CF surname

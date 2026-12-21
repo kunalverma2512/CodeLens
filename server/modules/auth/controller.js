@@ -14,6 +14,7 @@ import {
   hashRefreshToken,
   verifyRefreshTokenHash
 } from "../../utils/tokenHelper.js";
+import { clearCsrfCookie } from "../../middlewares/csrfProtection.js";
 import User from "../../models/User.js";
 
 class AuthController {
@@ -35,6 +36,7 @@ class AuthController {
       await AuthController.#persistRefreshToken(result.user.id, result.refreshToken);
       // Set HttpOnly cookies — no token in response body
       setAuthCookies(res, result.accessToken, result.refreshToken);
+      clearCsrfCookie(res);
       res.status(200).json(ApiResponse.success(result.message, { user: result.user }));
     } catch (error) {
       next(error);
@@ -48,6 +50,7 @@ class AuthController {
       await AuthController.#persistRefreshToken(result.user.id, result.refreshToken);
       // Set HttpOnly cookies — no token in response body
       setAuthCookies(res, result.accessToken, result.refreshToken);
+      clearCsrfCookie(res);
       res.status(200).json(ApiResponse.success(result.message, { user: result.user }));
     } catch (error) {
       next(error);
@@ -133,10 +136,12 @@ class AuthController {
         });
       }
       clearAuthCookies(res);
+      clearCsrfCookie(res);
       res.status(200).json(ApiResponse.success("Logged out successfully"));
     } catch (error) {
       // Even if DB update fails, we must still clear the cookies — best-effort.
       clearAuthCookies(res);
+      clearCsrfCookie(res);
       next(error);
     }
   }
@@ -306,6 +311,7 @@ class AuthController {
         await AuthController.#persistRefreshToken(result.user.id, result.refreshToken);
         // Set HttpOnly auth cookies before redirecting the browser
         setAuthCookies(res, result.accessToken, result.refreshToken);
+        clearCsrfCookie(res);
       }
 
       // Both modes redirect — connect redirects to account-center, login to callback page

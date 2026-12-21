@@ -6,8 +6,8 @@ import { updateProfileSchema, validate } from "./validation.js";
 
 const router = Router();
 
-router.use(authMiddleware);
 router.use(csrfProtection);
+router.use(authMiddleware);
 
 router.get("/profile", UserController.getProfile);
 router.put("/profile", validate(updateProfileSchema), UserController.updateProfile);
