@@ -16,7 +16,6 @@
   "type": "module",
   "dependencies": {
     "@google/genai": "^1.48.0",
-    "@google/generative-ai": "^0.24.1",
     "axios": "^1.14.0",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
@@ -29,8 +28,6 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.3.3",
     "node-cron": "^3.0.3",
-    "nodemailer": "^8.0.4",
-    "openai": "^6.33.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {
