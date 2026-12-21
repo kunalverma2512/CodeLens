@@ -1,22 +1,46 @@
 import axios from "axios";
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  baseURL: API_BASE,
   headers: { "Content-Type": "application/json" },
-  withCredentials: true,  // CRITICAL: sends HttpOnly cookies with every request automatically
+  withCredentials: true, // sends HttpOnly cookies with every request automatically
 });
 
 const csrfClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  baseURL: API_BASE,
   withCredentials: true,
 });
 
 let csrfToken = null;
 let csrfTokenRequest = null;
+let refreshRequest = null;
 
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+const PUBLIC_PREAUTH_PATHS = [
+  "/auth/csrf-token",
+  "/auth/login",
+  "/auth/register",
+  "/auth/verify-otp",
+  "/auth/forgot-password",
+  "/auth/reset-password",
+  "/auth/resend-otp",
+];
+
 const isCsrfTokenRequest = (url = "") => url.includes("/auth/csrf-token");
+const isPublicPreAuthRequest = (url = "") =>
+  PUBLIC_PREAUTH_PATHS.some((path) => url.includes(path));
+
+const shouldSkipRefreshOn401 = (url = "") =>
+  url.includes("/auth/") || url.includes("/github/");
+
+const notifySessionExpired = () => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("codelens:session-expired"));
+  }
+};
 
 const ensureCsrfToken = async () => {
   if (csrfToken) return csrfToken;
@@ -42,10 +66,51 @@ export const clearCsrfToken = () => {
   csrfTokenRequest = null;
 };
 
+/**
+ * Single-flight session refresh helper shared by axios and SSE fetch callers.
+ * Retries once if the CSRF cookie/token is stale.
+ */
+export const refreshSession = async () => {
+  if (refreshRequest) return refreshRequest;
+
+  refreshRequest = (async () => {
+    const doRefresh = async (token) =>
+      csrfClient.post(
+        "/auth/refresh",
+        {},
+        { headers: token ? { "X-CSRF-Token": token } : {} }
+      );
+
+    let token = await ensureCsrfToken();
+    try {
+      await doRefresh(token);
+      clearCsrfToken();
+      return true;
+    } catch (err) {
+      if (
+        err.response?.status === 403 &&
+        String(err.response?.data?.message || "").toLowerCase().includes("csrf")
+      ) {
+        clearCsrfToken();
+        token = await ensureCsrfToken();
+        await doRefresh(token);
+        clearCsrfToken();
+        return true;
+      }
+      throw err;
+    }
+  })().finally(() => {
+    refreshRequest = null;
+  });
+
+  return refreshRequest;
+};
+
 // ── Request interceptor ───────────────────────────────────────────────────────
 api.interceptors.request.use(async (config) => {
   const method = (config.method || "GET").toUpperCase();
-  const shouldAttachCsrf = UNSAFE_METHODS.has(method) && !isCsrfTokenRequest(config.url);
+  const shouldAttachCsrf =
+    UNSAFE_METHODS.has(method) && !isPublicPreAuthRequest(config.url);
 
   if (shouldAttachCsrf) {
     const token = await ensureCsrfToken();
@@ -59,11 +124,6 @@ api.interceptors.request.use(async (config) => {
 });
 
 // ── Response interceptor ──────────────────────────────────────────────────────
-// IMPORTANT: Only redirect to /login for 401s on OUR auth-sensitive endpoints.
-// Do NOT globally redirect on all 401s — this causes logout when the GitHub API
-// returns 401 (e.g. expired GitHub OAuth token) via our proxy endpoints.
-const AUTH_ONLY_PATHS = ["/api/auth/me", "/api/user/profile"];
-
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -72,12 +132,13 @@ api.interceptors.response.use(
 
     if (
       status === 403 &&
+      error.config &&
       !isCsrfTokenRequest(requestUrl) &&
-      !error.config?._csrfRetried &&
+      !error.config._csrfRetried &&
       String(error.response?.data?.message || "").toLowerCase().includes("csrf")
     ) {
       error.config._csrfRetried = true;
-      csrfToken = null;
+      clearCsrfToken();
       const token = await ensureCsrfToken();
       if (token) {
         error.config.headers = error.config.headers || {};
@@ -86,16 +147,21 @@ api.interceptors.response.use(
       return api(error.config);
     }
 
-    if (status === 401) {
-      const isAuthPath = AUTH_ONLY_PATHS.some((p) => requestUrl.includes(p));
-
-      if (isAuthPath) {
-        // Our session is truly gone — redirect to login
-        // Use replace to avoid the broken page being in browser history
-        window.location.replace("/login");
+    if (
+      status === 401 &&
+      error.config &&
+      !error.config._authRetried &&
+      !shouldSkipRefreshOn401(requestUrl)
+    ) {
+      error.config._authRetried = true;
+      try {
+        await refreshSession();
+        return api(error.config);
+      } catch {
+        clearCsrfToken();
+        notifySessionExpired();
+        return Promise.reject(error);
       }
-      // For all other 401s (GitHub proxy, etc.), just propagate the error
-      // so the specific page can handle it gracefully (e.g. "Reconnect GitHub")
     }
 
     return Promise.reject(error);

@@ -1,4 +1,4 @@
-import api, { getCsrfToken, clearCsrfToken } from "./api.js";
+import api, { getCsrfToken, clearCsrfToken, refreshSession } from "./api.js";
 
 // ── Base URL for SSE (native fetch — axios doesn't support streaming) ──────────
 const SSE_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
@@ -82,6 +82,22 @@ export const sendMessage = (conversationId, message, onChunk, onDone, onError) =
     try {
       const csrfToken = await getCsrfToken();
       let response = await doFetch(csrfToken);
+
+      // Single retry on 401 by refreshing the session once before streaming begins
+      if (response.status === 401) {
+        try {
+          await refreshSession();
+          const freshToken = await getCsrfToken();
+          response = await doFetch(freshToken);
+        } catch {
+          clearCsrfToken();
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("codelens:session-expired"));
+          }
+          onError("Session expired. Please log in again.");
+          return;
+        }
+      }
 
       // Single retry if CSRF cookie/token went stale
       if (response.status === 403) {

@@ -7,8 +7,8 @@ import GitHubController from "./controller.js";
 const router = Router();
 
 // All routes require authentication
-router.use(authMiddleware);
 router.use(csrfProtection);
+router.use(authMiddleware);
 
 /**
  * GET /api/github/dashboard

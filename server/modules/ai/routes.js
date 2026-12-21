@@ -12,8 +12,8 @@ import { validateConversationId, validateSendMessage } from "./validation.js";
 const router = Router();
 
 // All AI routes require authentication
-router.use(authMiddleware);
 router.use(csrfProtection);
+router.use(authMiddleware);
 
 // ── Insight & Dashboard Summary ────────────────────────────────────────────────
 

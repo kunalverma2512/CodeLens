@@ -8,8 +8,8 @@ const router = Router();
 
 router.get("/codeforces/upcoming", ContestController.getUpcomingCodeforcesContests);
 
-router.use(authMiddleware);
 router.use(csrfProtection);
+router.use(authMiddleware);
 
 router.get("/reminders", ContestController.getReminderIds);
 router.get("/reminders/active", ContestController.getActiveReminders);

@@ -12,7 +12,7 @@ import {
 } from "./validation.js";
 import AuthController from "./controller.js";
 import authMiddleware from "../../middlewares/authMiddleware.js";
-import { csrfProtection } from "../../middlewares/csrfProtection.js";
+import { csrfProtection, generateCsrfToken } from "../../middlewares/csrfProtection.js";
 import rateLimit from "express-rate-limit";
 
 const router = Router();
@@ -58,12 +58,13 @@ router.post("/forgot-password",  authRateLimit, validate(forgotPasswordSchema), 
 router.post("/reset-password",   authRateLimit, validate(resetPasswordSchema),   AuthController.resetPassword);
 router.post("/resend-otp",       authRateLimit, validate(resendOtpSchema),       AuthController.resendOtp);
 
-router.get("/csrf-token", csrfProtection, (req, res) => {
+router.get("/csrf-token", (req, res) => {
+  const csrfToken = generateCsrfToken(req, res);
   res.status(200).json({
     success: true,
     message: "CSRF token generated",
     data: {
-      csrfToken: req.csrfToken(),
+      csrfToken,
     },
   });
 });

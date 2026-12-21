@@ -1,8 +1,10 @@
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { getMe, logoutApi } from "../services/authService";
+import { clearCsrfToken } from "../services/api";
 
 const AuthContext = createContext(null);
 
+// eslint-disable-next-line react-refresh/only-export-components -- hook co-located with AuthProvider
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (!context) throw new Error("useAuth must be used within AuthProvider");
@@ -41,12 +43,24 @@ export const AuthProvider = ({ children }) => {
     initAuth();
   }, []);
 
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      clearCsrfToken();
+      setUser(null);
+    };
+    window.addEventListener("codelens:session-expired", handleSessionExpired);
+    return () => {
+      window.removeEventListener("codelens:session-expired", handleSessionExpired);
+    };
+  }, []);
+
   /**
    * Call this after a successful login/signup/GitHub auth to set user state.
    * No token needed — the server already set the HttpOnly cookie.
    * @param {Object} userData - The full user object from the API response
    */
   const login = useCallback((userData) => {
+    clearCsrfToken();
     setUser(userData);
   }, []);
 
@@ -62,6 +76,7 @@ export const AuthProvider = ({ children }) => {
     } catch {
       // Even if the API call fails, clear local state
     } finally {
+      clearCsrfToken();
       setUser(null);
     }
   }, []);

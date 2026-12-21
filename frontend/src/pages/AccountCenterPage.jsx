@@ -1,3 +1,4 @@
+import { sanitizeAuthQueryError } from "../utils/authErrorMessages";
 import { useAuth } from "../context/AuthContext";
 import { useState, useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -382,7 +383,7 @@ export default function AccountCenterPage() {
     if (authError) {
       return {
         type: "error",
-        text: authError
+        text: sanitizeAuthQueryError(authError)
       };
     }
     return { type: "", text: "" };
