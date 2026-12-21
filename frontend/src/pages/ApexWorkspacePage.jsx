@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+// eslint-disable-next-line no-unused-vars -- used via <motion.div> JSX member syntax
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Plus, Trash2, MessageSquare, ArrowUp,
@@ -165,7 +166,7 @@ function ConversationItem({ conv, isActive, onSelect, onDelete }) {
 
 // ─── Empty State ──────────────────────────────────────────────────────────────
 
-function EmptyChatState({ onNewConversation, isCreating }) {
+function EmptyChatState({ onNewConversation, onStarterPrompt, isCreating }) {
   const prompts = [
     "Where do I actually stand with my DSA skills?",
     "What project should I build to grow as an engineer?",
@@ -186,8 +187,9 @@ function EmptyChatState({ onNewConversation, isCreating }) {
         {prompts.map((p, i) => (
           <button
             key={i}
-            className="text-left px-4 py-3 border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-zinc-200 text-xs leading-relaxed transition-colors"
-            onClick={onNewConversation}
+            disabled={isCreating}
+            className="text-left px-4 py-3 border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-zinc-200 text-xs leading-relaxed transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={() => onStarterPrompt(p)}
           >
             {p}
           </button>
@@ -209,29 +211,51 @@ function EmptyChatState({ onNewConversation, isCreating }) {
 
 export default function ApexWorkspacePage() {
   // — Sidebar state —
-  const [sidebarOpen, setSidebarOpen] = useState(false); // closed by default on mobile
-  const [conversations, setConversations]   = useState([]);
-  const [siLoading, setSiLoading]           = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => typeof window !== "undefined" && window.innerWidth >= 768
+  );
+  const [conversations, setConversations] = useState([]);
+  const [siLoading, setSiLoading] = useState(true);
 
   // — Active conversation state —
   const [activeConvId, setActiveConvId] = useState(null);
-  const [messages, setMessages]         = useState([]);
-  const [convTitle, setConvTitle]       = useState("");
-  const [convLoading, setConvLoading]   = useState(false);
+  const [messages, setMessages] = useState([]);
+  const [convTitle, setConvTitle] = useState("");
+  const [convLoading, setConvLoading] = useState(false);
 
   // — Input + streaming state —
-  const [input, setInput]         = useState("");
+  const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
-  const [isThinking, setIsThinking]  = useState(false);
-  const [isCreating, setIsCreating]  = useState(false);
-  const [error, setError]            = useState(null);
-  const [charCount, setCharCount]    = useState(0);
+  const [isThinking, setIsThinking] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
+  const [error, setError] = useState(null);
+  const [charCount, setCharCount] = useState(0);
   const MAX_CHARS = 4000;
+  const isBusy = isStreaming || isThinking;
 
-  const cancelStreamRef  = useRef(null);
+  const cancelStreamRef = useRef(null);
   const messagesContainerRef = useRef(null); // ← scroll THIS, not the page
-  const inputRef         = useRef(null);
-  const isNearBottomRef  = useRef(true);     // track if user has scrolled up
+  const inputRef = useRef(null);
+  const isNearBottomRef = useRef(true); // track if user has scrolled up
+
+  const abortActiveStream = useCallback(() => {
+    if (cancelStreamRef.current) {
+      cancelStreamRef.current();
+      cancelStreamRef.current = null;
+    }
+    setIsStreaming(false);
+    setIsThinking(false);
+  }, []);
+
+  // Cancel any in-flight SSE stream when leaving the page
+  useEffect(() => {
+    return () => {
+      if (cancelStreamRef.current) {
+        cancelStreamRef.current();
+        cancelStreamRef.current = null;
+      }
+    };
+  }, []);
 
   // ── Scroll container (not page) to bottom ────────────────────────────────
   const scrollToBottom = useCallback((force = false) => {
@@ -258,43 +282,115 @@ export default function ApexWorkspacePage() {
 
   // Load sidebar on mount
   useEffect(() => {
-    fetchConversations();
-    // Open sidebar by default on desktop
-    if (window.innerWidth >= 768) setSidebarOpen(true);
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const res = await listConversations();
+        if (!cancelled) {
+          setConversations(res.data.data.conversations);
+        }
+      } catch {
+        if (!cancelled) {
+          setError("Could not load conversations.");
+        }
+      } finally {
+        if (!cancelled) {
+          setSiLoading(false);
+        }
+      }
+    };
+
+    load();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const fetchConversations = async () => {
-    try {
-      setSiLoading(true);
-      const res = await listConversations();
-      setConversations(res.data.data.conversations);
-    } catch {
-      setError("Could not load conversations.");
-    } finally {
-      setSiLoading(false);
-    }
-  };
+  const startStreamingMessage = useCallback((convId, rawText) => {
+    const text = rawText.trim();
+    if (!text || !convId) return;
+
+    setError(null);
+    setIsThinking(true);
+    setIsStreaming(false);
+    isNearBottomRef.current = true;
+
+    const userMsg = { role: "user", content: text, timestamp: new Date().toISOString() };
+    setMessages((prev) => [...prev, userMsg]);
+
+    const placeholderId = `stream-${Date.now()}`;
+    let streamContent = "";
+
+    const cancel = sendMessage(
+      convId,
+      text,
+      (chunk) => {
+        setIsThinking(false);
+        setIsStreaming(true);
+        streamContent += chunk;
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
+          if (last?._streamId === placeholderId) {
+            return [...prev.slice(0, -1), { ...last, content: streamContent }];
+          }
+          return [
+            ...prev,
+            {
+              _streamId: placeholderId,
+              role: "assistant",
+              content: streamContent,
+              timestamp: new Date().toISOString(),
+            },
+          ];
+        });
+      },
+      ({ title }) => {
+        setIsStreaming(false);
+        setIsThinking(false);
+        cancelStreamRef.current = null;
+        if (title && title !== "New Conversation") {
+          setConvTitle(title);
+          setConversations((prev) =>
+            prev.map((c) =>
+              c._id === convId
+                ? { ...c, title, updatedAt: new Date().toISOString() }
+                : c
+            )
+          );
+        }
+        setTimeout(() => inputRef.current?.focus(), 100);
+      },
+      (errMsg) => {
+        setIsStreaming(false);
+        setIsThinking(false);
+        cancelStreamRef.current = null;
+        setError(errMsg);
+        setMessages((prev) => prev.filter((m) => m._streamId !== placeholderId));
+      }
+    );
+
+    cancelStreamRef.current = cancel;
+  }, []);
 
   const handleSelectConversation = async (id) => {
     if (id === activeConvId) {
-      // On mobile, close sidebar after selecting
       if (window.innerWidth < 768) setSidebarOpen(false);
       return;
     }
-    if (cancelStreamRef.current) { cancelStreamRef.current(); cancelStreamRef.current = null; }
+    abortActiveStream();
 
     setActiveConvId(id);
     setMessages([]);
     setConvLoading(true);
     setError(null);
-    if (window.innerWidth < 768) setSidebarOpen(false); // close sidebar on mobile
+    if (window.innerWidth < 768) setSidebarOpen(false);
 
     try {
       const res = await loadConversation(id);
       const conv = res.data.data.conversation;
       setMessages(conv.messages);
       setConvTitle(conv.title);
-      // Force scroll to bottom when loading history
       setTimeout(() => scrollToBottom(true), 50);
     } catch (err) {
       setError(err.response?.data?.message || "Failed to load conversation.");
@@ -304,8 +400,9 @@ export default function ApexWorkspacePage() {
     }
   };
 
-  const handleNewConversation = async () => {
+  const handleNewConversation = async (initialPrompt = null) => {
     if (isCreating) return;
+    abortActiveStream();
     setIsCreating(true);
     setError(null);
     if (window.innerWidth < 768) setSidebarOpen(false);
@@ -317,7 +414,11 @@ export default function ApexWorkspacePage() {
       setActiveConvId(conv._id);
       setMessages([]);
       setConvTitle(conv.title);
-      setTimeout(() => inputRef.current?.focus(), 100);
+      if (typeof initialPrompt === "string" && initialPrompt.trim()) {
+        startStreamingMessage(conv._id, initialPrompt);
+      } else {
+        setTimeout(() => inputRef.current?.focus(), 100);
+      }
     } catch {
       setError("Failed to create conversation. Please try again.");
     } finally {
@@ -326,6 +427,9 @@ export default function ApexWorkspacePage() {
   };
 
   const handleDeleteConversation = async (id) => {
+    if (activeConvId === id) {
+      abortActiveStream();
+    }
     try {
       await deleteConversation(id);
       setConversations((prev) => prev.filter((c) => c._id !== id));
@@ -339,76 +443,16 @@ export default function ApexWorkspacePage() {
     }
   };
 
-  const handleSend = useCallback(async () => {
-    if (!input.trim() || isStreaming || !activeConvId) return;
+  const handleSend = useCallback(() => {
+    if (!input.trim() || isBusy || !activeConvId) return;
     const text = input.trim();
     setInput("");
     setCharCount(0);
-    setError(null);
-    setIsThinking(true);
-    isNearBottomRef.current = true; // force scroll for new messages
-
-    // Auto-resize textarea back to single line
     if (inputRef.current) {
       inputRef.current.style.height = "auto";
     }
-
-    const userMsg = { role: "user", content: text, timestamp: new Date().toISOString() };
-    setMessages((prev) => [...prev, userMsg]);
-
-    const placeholderId = `stream-${Date.now()}`;
-    let streamContent = "";
-
-    const cancel = sendMessage(
-      activeConvId,
-      text,
-      // onChunk
-      (chunk) => {
-        setIsThinking(false);
-        setIsStreaming(true);
-        streamContent += chunk;
-        setMessages((prev) => {
-          const last = prev[prev.length - 1];
-          if (last?._streamId === placeholderId) {
-            return [...prev.slice(0, -1), { ...last, content: streamContent }];
-          }
-          return [...prev, {
-            _streamId: placeholderId,
-            role: "assistant",
-            content: streamContent,
-            timestamp: new Date().toISOString(),
-          }];
-        });
-      },
-      // onDone
-      ({ title }) => {
-        setIsStreaming(false);
-        setIsThinking(false);
-        cancelStreamRef.current = null;
-        if (title && title !== "New Conversation") {
-          setConvTitle(title);
-          setConversations((prev) =>
-            prev.map((c) =>
-              c._id === activeConvId
-                ? { ...c, title, updatedAt: new Date().toISOString() }
-                : c
-            )
-          );
-        }
-        setTimeout(() => inputRef.current?.focus(), 100);
-      },
-      // onError
-      (errMsg) => {
-        setIsStreaming(false);
-        setIsThinking(false);
-        cancelStreamRef.current = null;
-        setError(errMsg);
-        setMessages((prev) => prev.filter((m) => m._streamId !== placeholderId));
-      }
-    );
-
-    cancelStreamRef.current = cancel;
-  }, [input, isStreaming, activeConvId]);
+    startStreamingMessage(activeConvId, text);
+  }, [input, isBusy, activeConvId, startStreamingMessage]);
 
   const handleKeyDown = (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -480,7 +524,7 @@ export default function ApexWorkspacePage() {
             </div>
 
             <button
-              onClick={handleNewConversation}
+              onClick={() => handleNewConversation()}
               disabled={isCreating}
               className="w-full flex items-center justify-center gap-2 py-2 px-4 border border-zinc-700 hover:border-zinc-500 text-zinc-300 hover:text-white text-xs font-semibold uppercase tracking-wider transition-colors disabled:opacity-50"
             >
@@ -578,7 +622,8 @@ export default function ApexWorkspacePage() {
             {!activeConvId && !convLoading && (
               <div className="flex-1 flex items-center justify-center">
                 <EmptyChatState
-                  onNewConversation={handleNewConversation}
+                  onNewConversation={() => handleNewConversation()}
+                  onStarterPrompt={(prompt) => handleNewConversation(prompt)}
                   isCreating={isCreating}
                 />
               </div>
@@ -652,7 +697,7 @@ export default function ApexWorkspacePage() {
                   ? "Ask APEX — it knows your real data..."
                   : "Select or create a conversation first..."
               }
-              disabled={!activeConvId || isStreaming}
+              disabled={!activeConvId || isBusy}
               rows={1}
               className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-600 outline-none resize-none leading-relaxed disabled:cursor-not-allowed"
               style={{ maxHeight: "160px", minHeight: "24px", scrollbarWidth: "none" }}
@@ -670,10 +715,10 @@ export default function ApexWorkspacePage() {
               )}
               <button
                 onClick={handleSend}
-                disabled={!input.trim() || isStreaming || !activeConvId}
+                disabled={!input.trim() || isBusy || !activeConvId}
                 className="w-7 h-7 bg-white hover:bg-zinc-200 disabled:opacity-20 disabled:cursor-not-allowed flex items-center justify-center transition-colors active:scale-95"
               >
-                {isStreaming
+                {isBusy
                   ? <Loader2 className="w-3.5 h-3.5 text-black animate-spin" />
                   : <ArrowUp className="w-3.5 h-3.5 text-black" />
                 }

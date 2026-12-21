@@ -3,70 +3,91 @@ import CodeforcesSubmission from "../models/CodeforcesSubmission.js";
 import CodeforcesRatingHistory from "../models/CodeforcesRatingHistory.js";
 import GithubData from "../models/GithubData.js";
 import User from "../models/User.js";
+import ContestRepository from "../modules/contests/repository.js";
+import GitHubService from "../modules/github/service.js";
+import { computeCurrentStreakFromDailyActivity } from "../modules/codeforces/service.js";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const NOW_SECONDS = () => Math.floor(Date.now() / 1000);
 const SECONDS_PER_DAY = 86400;
-
-// Tags with fewer than this many solves are ignored in decay analysis (noise filter)
 const MIN_TAG_SOLVES_FOR_DECAY = 3;
+const GITHUB_ON_DEMAND_TIMEOUT_MS = 6000;
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
 
 /**
- * Computes days elapsed from a Unix timestamp (seconds) to now.
+ * Strips ASCII control characters, collapses whitespace, neutralizes
+ * `<user_telemetry>` boundary tags, and caps length for safe prompt inclusion.
  */
-function daysSince(unixSeconds) {
-  if (!unixSeconds) return null;
-  return Math.floor((NOW_SECONDS() - unixSeconds) / SECONDS_PER_DAY);
+export function sanitizeTelemetryText(value, maxLen = 160) {
+  if (value === null || value === undefined) return "";
+  const raw = String(value);
+  let cleaned = "";
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (
+      (code >= 0 && code <= 8) ||
+      code === 11 ||
+      code === 12 ||
+      (code >= 14 && code <= 31) ||
+      code === 127
+    ) {
+      continue;
+    }
+    cleaned += raw[i];
+  }
+  return cleaned
+    .replace(/\s+/g, " ")
+    .replace(/<\/?user_telemetry\b[^>]*>/gi, "[redacted]")
+    .trim()
+    .slice(0, maxLen);
 }
 
-/**
- * Computes days elapsed from a JS Date object to now.
- */
+function toPlainObject(value) {
+  if (!value) return {};
+  if (value instanceof Map) return Object.fromEntries(value);
+  return typeof value === "object" ? value : {};
+}
+
+function daysSince(unixSeconds) {
+  if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return null;
+  return Math.max(0, Math.floor((NOW_SECONDS() - unixSeconds) / SECONDS_PER_DAY));
+}
+
 function daysSinceDate(date) {
   if (!date) return null;
-  return Math.floor((Date.now() - new Date(date).getTime()) / (1000 * SECONDS_PER_DAY));
+  const ms = new Date(date).getTime();
+  if (!Number.isFinite(ms)) return null;
+  return Math.max(0, Math.floor((Date.now() - ms) / (1000 * SECONDS_PER_DAY)));
 }
 
-/**
- * Skill Decay Score for a single tag.
- *
- * Formula: totalSolved / (1 + daysSinceLastSolve)
- *
- * Interpretation:
- *   - High score (> 1.0) = practiced recently AND many solves → strong, fresh
- *   - Mid score (0.2–1.0) = either few solves or long gap → needs attention
- *   - Low score (< 0.2)   = very rusty or barely explored → likely forgotten
- *
- * This directly addresses the "Striver sheet problem": a user with 50 DP
- * problems solved but last touched 90 days ago gets a very low decay score,
- * even though their overall count looks impressive.
- */
+function formatTimeUntil(unixSeconds) {
+  if (!Number.isFinite(unixSeconds)) return "unknown";
+  const diffSeconds = unixSeconds - NOW_SECONDS();
+  if (diffSeconds <= 0) return "in progress";
+  const hours = Math.floor(diffSeconds / 3600);
+  if (hours < 24) return `in ${Math.max(1, hours)}h`;
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours > 0 ? `in ${days}d ${remHours}h` : `in ${days}d`;
+}
+
 function computeDecayScore(totalSolved, daysSinceLastSolve) {
   if (!daysSinceLastSolve && daysSinceLastSolve !== 0) return null;
   return parseFloat((totalSolved / (1 + daysSinceLastSolve)).toFixed(3));
 }
 
-/**
- * Classifies a coder as "binge", "steady", or "inactive" based on their
- * 30-day daily activity map from CodeforcesProfile.stats.dailyActivity.
- *
- * - binge:    Many submissions on a few days, long gaps in between
- * - steady:   Regular daily or near-daily activity
- * - inactive: Very few active days in 30 days
- */
 function classifyConsistency(dailyActivity) {
   if (!dailyActivity || typeof dailyActivity !== "object") return "unknown";
 
-  const now = new Date();
-  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-
-  // Filter to last 30 days
+  const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
   const recentDays = Object.entries(dailyActivity)
-    .filter(([dateStr]) => new Date(dateStr) >= thirtyDaysAgo)
-    .map(([, count]) => Number(count));
+    .filter(([dateStr]) => {
+      const ts = Date.parse(dateStr);
+      return Number.isFinite(ts) && ts >= thirtyDaysAgo;
+    })
+    .map(([, count]) => Number(count) || 0);
 
   if (recentDays.length === 0) return "inactive";
 
@@ -75,16 +96,11 @@ function classifyConsistency(dailyActivity) {
   const avgPerActiveDay = activeDays > 0 ? totalSubmissions / activeDays : 0;
 
   if (activeDays < 5) return "inactive";
-  if (activeDays >= 18) return "steady"; // active more than 60% of days
-  // Binge = few active days but high submissions on those days
+  if (activeDays >= 18) return "steady";
   if (avgPerActiveDay > 8 && activeDays < 12) return "binge";
   return "moderate";
 }
 
-/**
- * Computes rating trajectory from last 3 contests.
- * Returns: "improving", "declining", "stagnant", or "insufficient_data"
- */
 function computeRatingTrajectory(recentContests) {
   if (!recentContests || recentContests.length < 2) return "insufficient_data";
 
@@ -97,133 +113,346 @@ function computeRatingTrajectory(recentContests) {
   return "stagnant";
 }
 
+function parseTopLanguages(rawByLang) {
+  let entries;
+  if (Array.isArray(rawByLang)) {
+    entries = rawByLang.map((item) => [item?.name, Number(item?.count) || 0]);
+  } else {
+    entries = Object.entries(toPlainObject(rawByLang)).map(([name, count]) => [
+      name,
+      Number(count) || 0,
+    ]);
+  }
+
+  return entries
+    .filter(([name, count]) => typeof name === "string" && name.trim() && count > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([name, count]) => ({ name: sanitizeTelemetryText(name, 40), count }));
+}
+
+function parseByRating(rawByRating) {
+  const obj = toPlainObject(rawByRating);
+  return Object.entries(obj)
+    .filter(([, count]) => Number(count) > 0)
+    .sort(([a], [b]) => {
+      if (a === "unrated") return 1;
+      if (b === "unrated") return -1;
+      return parseInt(a, 10) - parseInt(b, 10);
+    })
+    .map(([bucket, count]) => ({
+      rating: bucket === "2500plus" ? "2500+" : bucket,
+      count: Number(count),
+    }));
+}
+
+function extractRepoFromUrl(url) {
+  if (!url || typeof url !== "string") return null;
+  const parts = url.split("/").filter(Boolean);
+  if (parts.length < 2) return null;
+  return `${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
+}
+
+function problemKey(problem) {
+  if (!problem) return null;
+  if (problem.contestId && problem.index) return `${problem.contestId}-${problem.index}`;
+  if (problem.name) return `name:${problem.name}`;
+  return null;
+}
+
+/**
+ * Analyzes Codeforces tags for both overview (`topTags`) and decay ranking
+ * (`strongest5Tags` / `rustiest5Tags`) with zero overlap between strong and rusty.
+ */
+export function analyzeCodeforcesTags(byTagRaw, lastSolvedByTag = {}) {
+  const tagMap = toPlainObject(byTagRaw);
+  const allEntries = Object.entries(tagMap)
+    .map(([tag, count]) => [sanitizeTelemetryText(tag, 40), Number(count) || 0])
+    .filter(([tag, count]) => tag && count > 0);
+
+  // Never drop tags with 1-2 solves from overview so early-stage users still show topics
+  const topTags = [...allEntries]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([tag, totalSolved]) => ({ tag, totalSolved }));
+
+  const eligibleWithMin3 = allEntries.filter(([, count]) => count >= MIN_TAG_SOLVES_FOR_DECAY);
+  const threshold = eligibleWithMin3.length >= 3 ? MIN_TAG_SOLVES_FOR_DECAY : 1;
+  const decayEntries = threshold === MIN_TAG_SOLVES_FOR_DECAY ? eligibleWithMin3 : allEntries;
+
+  const ranked = decayEntries
+    .map(([tag, totalSolved]) => {
+      const lastSolvedSeconds = lastSolvedByTag[tag] ?? null;
+      const daysSinceLast = lastSolvedSeconds ? daysSince(lastSolvedSeconds) : 999;
+      const decayScore = computeDecayScore(totalSolved, daysSinceLast) ?? 0;
+      const status =
+        decayScore > 1.0 ? "fresh" : decayScore > 0.2 ? "rusty" : "forgotten";
+      return { tag, totalSolved, daysSinceLastSolve: daysSinceLast, decayScore, status };
+    })
+    .sort((a, b) => b.decayScore - a.decayScore);
+
+  const n = ranked.length;
+  let strongestCount = Math.min(5, n);
+  if (n <= 5) {
+    const freshOrMid = ranked.filter((t) => t.decayScore >= 0.2).length;
+    const halfCount = Math.ceil(n / 2);
+    strongestCount = n <= 1 ? n : Math.min(halfCount, Math.max(freshOrMid, 1));
+  }
+
+  const strongest5Tags = ranked.slice(0, strongestCount).map(({ tag, totalSolved, decayScore }) => ({
+    tag,
+    totalSolved,
+    decayScore,
+  }));
+  const strongSet = new Set(strongest5Tags.map((t) => t.tag));
+
+  const rustiest5Tags = ranked
+    .filter((t) => !strongSet.has(t.tag))
+    .sort((a, b) => a.decayScore - b.decayScore)
+    .slice(0, 5);
+
+  return { topTags, strongest5Tags, rustiest5Tags };
+}
+
+async function fetchGithubWithTimeout(userId, fetchFn) {
+  let timer;
+  try {
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error("GitHub on-demand sync timed out");
+        err.code = "ETIMEDOUT";
+        reject(err);
+      }, GITHUB_ON_DEMAND_TIMEOUT_MS);
+    });
+    return await Promise.race([fetchFn(userId), timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 // ─── Main exported function ───────────────────────────────────────────────────
 
 /**
- * compileUserContext(userId)
+ * compileUserContext(userId, options?)
  *
- * Reads all available data from MongoDB for this user and returns:
- *   {
- *     raw:         { ...structured JS object for internal use / storage },
- *     promptBlock: "...formatted string for injection into Gemini system prompt"
- *   }
- *
- * This is a PURE READ function — it never writes to the DB.
- * Safe to call multiple times; always returns the freshest data.
+ * Reads all available data from MongoDB (plus a safe on-demand GitHub sync
+ * fallback when connected with no cached document) and returns:
+ *   { raw, promptBlock }
  */
-export async function compileUserContext(userId) {
+export async function compileUserContext(userId, options = {}) {
+  const fetchGithubDashboard =
+    typeof options.fetchGithubDashboard === "function"
+      ? options.fetchGithubDashboard
+      : (id) => GitHubService.getDashboard(id);
+
   // ── 1. Parallel fetch of all data sources ──────────────────────────────────
-  const [user, cfProfile, recentContests, githubDoc] = await Promise.all([
-    User.findById(userId).select("name email handles goals activity").lean(),
-    CodeforcesProfile.findOne({ user: userId, isVerified: true }).lean(),
-    CodeforcesRatingHistory.find({ user: userId })
-      .sort({ ratingUpdateTimeSeconds: -1 })
-      .limit(5)
-      .lean(),
-    GithubData.findOne({ userId }).lean(),
-  ]);
+  const [user, cfProfile, recentContests, initialGithubDoc, upcomingContests, reminderContests] =
+    await Promise.all([
+      User.findById(userId)
+        .select("name email profile handles goals activity createdAt oauth.github.id oauth.github.username")
+        .lean(),
+      CodeforcesProfile.findOne({ user: userId }).lean(),
+      CodeforcesRatingHistory.find({ user: userId })
+        .sort({ ratingUpdateTimeSeconds: -1 })
+        .limit(5)
+        .lean(),
+      GithubData.findOne({ userId }).lean(),
+      ContestRepository.getUpcomingContests("codeforces").catch(() => []),
+      ContestRepository.getActiveReminderContests(userId, "codeforces").catch(() => []),
+    ]);
 
   if (!user) throw new Error(`User not found: ${userId}`);
 
+  // ── 1b. Safe on-demand GitHub sync fallback if connected but unsynced ──────
+  let githubDoc = initialGithubDoc;
+  let githubStatus = {
+    connected: Boolean(user.oauth?.github?.id),
+    username: sanitizeTelemetryText(user.oauth?.github?.username || user.handles?.github || "", 60) || null,
+    state: user.oauth?.github?.id ? "synced" : "not_connected",
+  };
+
+  if (user.oauth?.github?.id && !githubDoc?.data) {
+    try {
+      const synced = await fetchGithubWithTimeout(userId, fetchGithubDashboard);
+      if (synced) {
+        githubDoc = {
+          data: synced,
+          lastSyncedAt: synced.lastSyncedAt || new Date(),
+        };
+        githubStatus.state = "synced";
+      } else {
+        githubStatus.state = "sync_pending";
+      }
+    } catch (err) {
+      if (err?.statusCode === 401) {
+        githubStatus.state = "token_expired";
+      } else {
+        console.warn(`[APEX Context] On-demand GitHub fallback skipped: ${err?.message}`);
+        githubStatus.state = "sync_pending";
+      }
+    }
+  }
+
   // ── 2. Codeforces analysis ─────────────────────────────────────────────────
   let cfContext = null;
+  let cfStatus = { state: "not_connected", handle: null };
 
-  if (cfProfile) {
-    // --- Skill decay per tag ---
-    // We need the last time each tag was solved → query submissions
-    // Group accepted submissions by tag and find the most recent `creationTimeSeconds`
-    const tagDecayData = {};
+  if (cfProfile && !cfProfile.isVerified) {
+    cfStatus = {
+      state: "pending_verification",
+      handle: sanitizeTelemetryText(cfProfile.handle, 40),
+    };
+  } else if (cfProfile?.isVerified) {
+    cfStatus = {
+      state: "verified",
+      handle: sanitizeTelemetryText(cfProfile.handle, 40),
+    };
 
-    if (cfProfile.stats?.byTag) {
-      const tagMap =
-        cfProfile.stats.byTag instanceof Map
-          ? Object.fromEntries(cfProfile.stats.byTag)
-          : cfProfile.stats.byTag;
+    const cfUserObjId = cfProfile.user;
 
-      // Get all accepted submissions with tags, sorted newest first
-      const acceptedSubs = await CodeforcesSubmission.find(
-        { user: userId, verdict: "OK" },
-        { "problem.tags": 1, creationTimeSeconds: 1, _id: 0 }
+    // Replace unbounded full-collection scan with MongoDB aggregation + bounded recent queries
+    const [tagLastSolvedRows, recentSolvedRows, recentFailedRows] = await Promise.all([
+      CodeforcesSubmission.aggregate([
+        {
+          $match: {
+            user: cfUserObjId,
+            verdict: "OK",
+            "problem.tags.0": { $exists: true },
+          },
+        },
+        { $unwind: "$problem.tags" },
+        {
+          $group: {
+            _id: "$problem.tags",
+            lastSolvedSeconds: { $max: "$creationTimeSeconds" },
+          },
+        },
+      ]),
+      CodeforcesSubmission.find(
+        { user: cfUserObjId, verdict: "OK" },
+        {
+          "problem.name": 1,
+          "problem.rating": 1,
+          "problem.tags": 1,
+          "problem.contestId": 1,
+          "problem.index": 1,
+          creationTimeSeconds: 1,
+          _id: 0,
+        }
       )
         .sort({ creationTimeSeconds: -1 })
-        .lean();
-
-      // For each tag, find the most recent solve
-      const lastSolvedByTag = {};
-      for (const sub of acceptedSubs) {
-        const tags = sub.problem?.tags ?? [];
-        for (const tag of tags) {
-          if (!(tag in lastSolvedByTag)) {
-            lastSolvedByTag[tag] = sub.creationTimeSeconds;
-          }
+        .limit(20)
+        .lean(),
+      CodeforcesSubmission.find(
+        {
+          user: cfUserObjId,
+          verdict: {
+            $in: ["WRONG_ANSWER", "TIME_LIMIT_EXCEEDED", "RUNTIME_ERROR", "MEMORY_LIMIT_EXCEEDED"],
+          },
+        },
+        {
+          "problem.name": 1,
+          "problem.rating": 1,
+          "problem.tags": 1,
+          "problem.contestId": 1,
+          "problem.index": 1,
+          verdict: 1,
+          creationTimeSeconds: 1,
+          _id: 0,
         }
-      }
+      )
+        .sort({ creationTimeSeconds: -1 })
+        .limit(20)
+        .lean(),
+    ]);
 
-      // Compute decay score for tags with enough solves
-      for (const [tag, totalSolved] of Object.entries(tagMap)) {
-        if (totalSolved < MIN_TAG_SOLVES_FOR_DECAY) continue;
-        const lastSolvedSeconds = lastSolvedByTag[tag] ?? null;
-        const daysSinceLast = lastSolvedSeconds ? daysSince(lastSolvedSeconds) : 999;
-        const decayScore = computeDecayScore(totalSolved, daysSinceLast);
-
-        tagDecayData[tag] = {
-          totalSolved,
-          daysSinceLastSolve: daysSinceLast,
-          decayScore,
-          status:
-            decayScore > 1.0 ? "fresh" :
-            decayScore > 0.2 ? "rusty" :
-            "forgotten",
-        };
+    const lastSolvedByTag = {};
+    for (const row of tagLastSolvedRows || []) {
+      if (row?._id) {
+        lastSolvedByTag[sanitizeTelemetryText(row._id, 40)] = row.lastSolvedSeconds;
       }
     }
 
-    // --- Sort tags by decay score ascending (rustiest first) ---
-    const rustiest = Object.entries(tagDecayData)
-      .sort((a, b) => a[1].decayScore - b[1].decayScore)
-      .slice(0, 5)
-      .map(([tag, d]) => ({ tag, ...d }));
+    const recentSolvedProblems = [];
+    const seenSolvedKeys = new Set();
+    for (const sub of recentSolvedRows || []) {
+      const key = problemKey(sub.problem);
+      if (!key || seenSolvedKeys.has(key)) continue;
+      seenSolvedKeys.add(key);
+      recentSolvedProblems.push({
+        name: sanitizeTelemetryText(sub.problem?.name, 80),
+        rating: sub.problem?.rating ?? null,
+        tags: (sub.problem?.tags ?? []).slice(0, 3).map((t) => sanitizeTelemetryText(t, 30)),
+        daysAgo: daysSince(sub.creationTimeSeconds),
+      });
+      if (recentSolvedProblems.length >= 8) break;
+    }
 
-    // --- Consistency classification ---
-    const dailyActivityRaw =
-      cfProfile.stats?.dailyActivity instanceof Map
-        ? Object.fromEntries(cfProfile.stats.dailyActivity)
-        : cfProfile.stats?.dailyActivity ?? {};
+    const recentFailedProblems = [];
+    const seenFailedKeys = new Set();
+    for (const sub of recentFailedRows || []) {
+      const key = problemKey(sub.problem);
+      if (!key || seenSolvedKeys.has(key) || seenFailedKeys.has(key)) continue;
+      seenFailedKeys.add(key);
+      recentFailedProblems.push({
+        name: sanitizeTelemetryText(sub.problem?.name, 80),
+        rating: sub.problem?.rating ?? null,
+        verdict: sanitizeTelemetryText(sub.verdict, 25),
+        tags: (sub.problem?.tags ?? []).slice(0, 3).map((t) => sanitizeTelemetryText(t, 30)),
+        daysAgo: daysSince(sub.creationTimeSeconds),
+      });
+      if (recentFailedProblems.length >= 5) break;
+    }
 
+    const { topTags, strongest5Tags, rustiest5Tags } = analyzeCodeforcesTags(
+      cfProfile.stats?.byTag,
+      lastSolvedByTag
+    );
+
+    const dailyActivityRaw = toPlainObject(cfProfile.stats?.dailyActivity);
+    const liveCurrentStreak = computeCurrentStreakFromDailyActivity(dailyActivityRaw);
     const consistencyType = classifyConsistency(dailyActivityRaw);
-
-    // --- Rating trajectory ---
     const trajectory = computeRatingTrajectory(recentContests);
 
-    // --- Top performing tags (most solved, freshest) ---
-    const strongTags = Object.entries(tagDecayData)
-      .sort((a, b) => b[1].decayScore - a[1].decayScore)
-      .slice(0, 5)
-      .map(([tag, d]) => ({ tag, totalSolved: d.totalSolved, decayScore: d.decayScore }));
-
     cfContext = {
-      handle: cfProfile.handle,
-      currentRating: cfProfile.rating,
-      rank: cfProfile.rank,
-      peakRating: cfProfile.maxRating,
-      peakRank: cfProfile.maxRank,
+      handle: sanitizeTelemetryText(cfProfile.handle, 40),
+      country: sanitizeTelemetryText(cfProfile.country, 50) || null,
+      city: sanitizeTelemetryText(cfProfile.city, 50) || null,
+      organization: sanitizeTelemetryText(cfProfile.organization, 80) || null,
+      currentRating: cfProfile.rating ?? 0,
+      rank: sanitizeTelemetryText(cfProfile.rank, 30) || "unrated",
+      peakRating: cfProfile.maxRating ?? 0,
+      peakRank: sanitizeTelemetryText(cfProfile.maxRank, 30) || "unrated",
       totalSolved: cfProfile.stats?.totalSolved ?? 0,
+      totalSubmissions: cfProfile.stats?.totalSubmissions ?? 0,
+      acceptedSubmissions: cfProfile.stats?.acceptedSubmissions ?? 0,
+      wrongAnswers: cfProfile.stats?.wrongAnswers ?? 0,
+      timeLimitExceeded: cfProfile.stats?.timeLimitExceeded ?? 0,
+      runtimeErrors: cfProfile.stats?.runtimeErrors ?? 0,
+      compilationErrors: cfProfile.stats?.compilationErrors ?? 0,
       acceptanceRate: cfProfile.stats?.successRate ?? 0,
       contestsParticipated: cfProfile.stats?.contestsParticipated ?? 0,
       bestContestRank: cfProfile.stats?.bestRank ?? null,
-      currentStreak: cfProfile.stats?.currentStreak ?? 0,
+      currentStreak: liveCurrentStreak,
       longestStreak: cfProfile.stats?.longestStreak ?? 0,
       consistencyType,
       ratingTrajectory: trajectory,
-      lastContests: recentContests.slice(0, 3).map((c) => ({
-        name: c.contestName,
+      byRating: parseByRating(cfProfile.stats?.byRating),
+      topLanguages: parseTopLanguages(cfProfile.stats?.byLanguage),
+      lastContests: (recentContests || []).slice(0, 5).map((c) => ({
+        name: sanitizeTelemetryText(c.contestName, 55),
         rank: c.rank,
         oldRating: c.oldRating,
         newRating: c.newRating,
         change: (c.newRating ?? 0) - (c.oldRating ?? 0),
       })),
-      rustiest5Tags: rustiest,
-      strongest5Tags: strongTags,
+      topTags,
+      rustiest5Tags,
+      strongest5Tags,
+      recentSolvedProblems,
+      recentFailedProblems,
+      syncStatus: cfProfile.syncStatus || "idle",
+      syncError: cfProfile.syncStatus === "failed" ? sanitizeTelemetryText(cfProfile.syncError, 120) : null,
       lastSyncedAt: cfProfile.lastSyncedAt,
     };
   }
@@ -233,93 +462,186 @@ export async function compileUserContext(userId) {
 
   if (githubDoc?.data) {
     const gh = githubDoc.data;
+    const metrics = gh.metrics ?? {};
+    const profile = gh.profile ?? {};
 
-    // Real field names from GitHubService.#computeMetrics and #fetchDashboardData:
-    //   gh.metrics.totalCommits   — total commit contributions in last year
-    //   gh.metrics.activeDays     — active days in last 52 weeks
-    //   gh.metrics.longestStreak  — longest consecutive active days
-    //   gh.metrics.langBreakdown  — [{ name, count }] sorted by frequency
-    //   gh.metrics.consistencyScore — 0-100
-    //   gh.ownedRepos             — array of non-forked repos
-    //   gh.recentlyPushed         — [{ name, pushed_at, language, ... }]
-    //   gh.totalStars             — total stars across all repos
-    //   gh.profile                — GitHub user object (login, public_repos, etc.)
-    //   gh.langByBytes            — [{ name, bytes }] top languages by code volume
-    //   gh.contributions.contributionCalendar.totalContributions
+    // Top languages by code bytes (with % share), fallback to metrics.langBreakdown (repo counts)
+    let topLanguages = [];
+    if (Array.isArray(gh.langByBytes) && gh.langByBytes.length > 0) {
+      const totalBytes = gh.langByBytes.reduce((sum, l) => sum + (Number(l?.bytes) || 0), 0);
+      topLanguages = gh.langByBytes.slice(0, 8).map((l) => {
+        const bytes = Number(l?.bytes) || 0;
+        const pct = totalBytes > 0 ? Math.round((bytes / totalBytes) * 100) : null;
+        return {
+          name: sanitizeTelemetryText(l?.name, 40),
+          sharePct: pct,
+          repoCount: null,
+        };
+      });
+    } else if (Array.isArray(metrics.langBreakdown) && metrics.langBreakdown.length > 0) {
+      topLanguages = metrics.langBreakdown.slice(0, 8).map((l) => ({
+        name: sanitizeTelemetryText(l?.name, 40),
+        sharePct: null,
+        repoCount: Number(l?.count) || 0,
+      }));
+    }
 
-    const metrics        = gh.metrics ?? {};
-    const totalCommits   = metrics.totalCommits ?? 0;
-    const activeDays     = metrics.activeDays ?? null;
-    const longestStreak  = metrics.longestStreak ?? null;
-    const totalRepos     = gh.ownedRepos?.length ?? gh.profile?.public_repos ?? null;
-    const totalStars     = gh.totalStars ?? 0;
-    const totalPRs       = metrics.totalPRs ?? null;
-    const consistencyScore = metrics.consistencyScore ?? null;
-
-    // Top languages by code volume (bytes)
-    const topLanguages = (gh.langByBytes ?? [])
-      .slice(0, 5)
-      .map((l) => l.name);
-
-    // Last pushed repo date → days since last commit
     const lastPushedDate = gh.recentlyPushed?.[0]?.pushed_at ?? null;
     const daysSinceCommit = lastPushedDate ? daysSinceDate(lastPushedDate) : null;
 
-    // Activity health based on days since last push
     let githubHealth = "unknown";
     if (daysSinceCommit !== null) {
-      if (daysSinceCommit <= 3)  githubHealth = "very_active";
+      if (daysSinceCommit <= 3) githubHealth = "very_active";
       else if (daysSinceCommit <= 10) githubHealth = "active";
       else if (daysSinceCommit <= 30) githubHealth = "moderate";
       else githubHealth = "inactive";
     }
 
-    // Recent repos for context
-    const recentRepos = (gh.recentlyPushed ?? []).slice(0, 3).map((r) => ({
-      name: r.name,
-      language: r.language,
-      pushedAt: r.pushed_at,
+    const topRepos = (gh.topByStars ?? []).slice(0, 5).map((r) => ({
+      name: sanitizeTelemetryText(r.name, 60),
+      language: sanitizeTelemetryText(r.language, 30) || null,
+      stars: r.stargazers_count ?? 0,
+      forks: r.forks_count ?? 0,
+      description: sanitizeTelemetryText(r.description, 90) || null,
+      topics: (r.topics ?? []).slice(0, 5).map((t) => sanitizeTelemetryText(t, 30)).filter(Boolean),
+    }));
+
+    const recentRepos = (gh.recentlyPushed ?? []).slice(0, 5).map((r) => ({
+      name: sanitizeTelemetryText(r.name, 60),
+      language: sanitizeTelemetryText(r.language, 30) || null,
+      pushedAt: r.pushed_at ?? null,
+      stars: r.stargazers_count ?? 0,
+      description: sanitizeTelemetryText(r.description, 80) || null,
+      topics: (r.topics ?? []).slice(0, 4).map((t) => sanitizeTelemetryText(t, 30)).filter(Boolean),
+    }));
+
+    const topCommitRepos = [...(gh.contributions?.commitContributionsByRepository ?? [])]
+      .sort((a, b) => (b.contributions?.totalCount ?? 0) - (a.contributions?.totalCount ?? 0))
+      .slice(0, 5)
+      .map((entry) => ({
+        repo: sanitizeTelemetryText(entry.repository?.nameWithOwner, 80),
+        language: sanitizeTelemetryText(entry.repository?.primaryLanguage?.name, 30) || null,
+        commits: entry.contributions?.totalCount ?? 0,
+      }))
+      .filter((entry) => entry.repo && entry.commits > 0);
+
+    const recentMergedPRs = (gh.prs?.items ?? []).slice(0, 5).map((pr) => ({
+      title: sanitizeTelemetryText(pr.title, 80),
+      repo: sanitizeTelemetryText(extractRepoFromUrl(pr.repository_url), 80) || null,
     }));
 
     githubContext = {
-      username:          gh.profile?.login ?? null,
-      totalCommits,
-      totalRepos,
-      totalStars,
-      totalPRs,
-      activeDaysInYear:  activeDays,
-      longestStreak,
-      consistencyScore,
+      username: sanitizeTelemetryText(profile.login || githubStatus.username, 60) || null,
+      name: sanitizeTelemetryText(profile.name, 80) || null,
+      bio: sanitizeTelemetryText(profile.bio, 140) || null,
+      company: sanitizeTelemetryText(profile.company, 80) || null,
+      location: sanitizeTelemetryText(profile.location, 80) || null,
+      followers: profile.followers ?? 0,
+      following: profile.following ?? 0,
+      publicRepos: profile.public_repos ?? null,
+      accountCreatedAt: profile.created_at ?? null,
+      orgs: (gh.orgs ?? [])
+        .slice(0, 5)
+        .map((o) => sanitizeTelemetryText(o?.login, 50))
+        .filter(Boolean),
+      totalCommits: metrics.totalCommits ?? 0,
+      totalContributions: gh.contributions?.contributionCalendar?.totalContributions ?? null,
+      totalRepos: gh.ownedRepos?.length ?? profile.public_repos ?? null,
+      totalStars: gh.totalStars ?? 0,
+      totalPRs: metrics.totalPRs ?? null,
+      mergedPRCount: gh.prs?.total_count ?? null,
+      totalAuthoredPRs: gh.prs?.total_authored ?? null,
+      mergeRatio: metrics.mergeRatio ?? null,
+      totalReviews: metrics.totalReviews ?? null,
+      totalIssues: metrics.totalIssues ?? null,
+      totalIssuesOpened: gh.issues?.total_count ?? null,
+      activeDaysInYear: metrics.activeDays ?? null,
+      longestStreak: metrics.longestStreak ?? null,
+      consistencyScore: metrics.consistencyScore ?? null,
+      collabScore: metrics.collabScore ?? null,
+      osScore: metrics.osScore ?? null,
+      diversityScore: metrics.diversityScore ?? null,
       topLanguages,
       daysSinceLastPush: daysSinceCommit,
-      activityHealth:    githubHealth,
+      activityHealth: githubHealth,
+      topRepos,
       recentRepos,
-      lastSyncedAt:      githubDoc.lastSyncedAt,
+      topCommitRepos,
+      recentMergedPRs,
+      starredTopics: (gh.starredTopics ?? [])
+        .slice(0, 8)
+        .map((t) => sanitizeTelemetryText(t?.topic, 30))
+        .filter(Boolean),
+      starredLangs: (gh.starredLangs ?? [])
+        .slice(0, 5)
+        .map((l) => sanitizeTelemetryText(l?.name, 30))
+        .filter(Boolean),
+      lastSyncedAt: githubDoc.lastSyncedAt,
     };
   }
 
-  // ── 4. User goals ──────────────────────────────────────────────────────────
+  // ── 4. User profile & goals ────────────────────────────────────────────────
   const activeGoals = (user.goals ?? []).map((g) => ({
-    title: g.title,
-    type: g.type,
-    progress: g.progress,
-    target: g.target,
+    title: sanitizeTelemetryText(g.title, 100),
+    type: sanitizeTelemetryText(g.type, 20),
+    progress: g.progress ?? 0,
+    target: g.target ?? null,
     deadline: g.deadline ? new Date(g.deadline).toDateString() : null,
   }));
 
-  // ── 5. Assemble raw context object ─────────────────────────────────────────
+  const userProfile = {
+    name: sanitizeTelemetryText(user.name, 80),
+    bio: sanitizeTelemetryText(user.profile?.bio, 160) || null,
+    college: sanitizeTelemetryText(user.profile?.college, 100) || null,
+    location: sanitizeTelemetryText(user.profile?.location, 80) || null,
+    skills: (user.profile?.skills ?? [])
+      .slice(0, 15)
+      .map((s) => ({
+        name: sanitizeTelemetryText(s?.name, 40),
+        level: sanitizeTelemetryText(s?.level, 20) || null,
+      }))
+      .filter((s) => s.name),
+    handles: {
+      codeforces: sanitizeTelemetryText(user.handles?.codeforces, 40) || null,
+      github: sanitizeTelemetryText(user.handles?.github, 60) || null,
+      leetcode: sanitizeTelemetryText(user.handles?.leetcode, 40) || null,
+    },
+    joinedAt: user.createdAt ? new Date(user.createdAt).toISOString().slice(0, 10) : null,
+    lastActive: user.activity?.lastActive
+      ? new Date(user.activity.lastActive).toISOString().slice(0, 10)
+      : null,
+  };
+
+  // ── 5. Contests & reminders ────────────────────────────────────────────────
+  const contests = {
+    reminders: (reminderContests ?? []).slice(0, 5).map((c) => ({
+      name: sanitizeTelemetryText(c.name, 70),
+      startDateUtc: c.startTimeSeconds
+        ? new Date(c.startTimeSeconds * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC"
+        : null,
+      startsIn: formatTimeUntil(c.startTimeSeconds),
+    })),
+    upcoming: (upcomingContests ?? []).slice(0, 5).map((c) => ({
+      name: sanitizeTelemetryText(c.name, 70),
+      startDateUtc: c.startTimeSeconds
+        ? new Date(c.startTimeSeconds * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC"
+        : null,
+      startsIn: formatTimeUntil(c.startTimeSeconds),
+    })),
+  };
+
+  // ── 6. Assemble raw context object ─────────────────────────────────────────
   const raw = {
     compiledAt: new Date().toISOString(),
-    user: {
-      name: user.name,
-      email: user.email,
-    },
+    user: userProfile,
     codeforces: cfContext,
+    cfStatus,
     github: githubContext,
+    githubStatus,
+    contests,
     goals: activeGoals,
   };
 
-  // ── 6. Format prompt block ─────────────────────────────────────────────────
   const promptBlock = buildPromptBlock(raw);
 
   return { raw, promptBlock };
@@ -328,51 +650,135 @@ export async function compileUserContext(userId) {
 // ─── Prompt block formatter ───────────────────────────────────────────────────
 
 /**
- * Converts the raw context object into a clean, token-efficient string
- * that gets injected into the Gemini system prompt.
- * Intentionally terse — every token counts against the quota.
+ * Formats the raw context into a compact, sanitized intelligence report wrapped
+ * in `<user_telemetry>` delimiters so the model treats it strictly as data.
  */
-function buildPromptBlock(ctx) {
+export function buildPromptBlock(ctx) {
   const lines = [];
 
+  lines.push("<user_telemetry>");
   lines.push(`=== USER INTELLIGENCE REPORT (compiled: ${ctx.compiledAt}) ===`);
-  lines.push(`Developer: ${ctx.user.name}`);
+
+  // — Developer profile block —
+  const u = ctx.user || {};
+  lines.push(`Developer: ${sanitizeTelemetryText(u.name, 80) || "Engineer"}`);
+  const profileParts = [];
+  if (u.college) profileParts.push(`College: ${sanitizeTelemetryText(u.college, 100)}`);
+  if (u.location) profileParts.push(`Location: ${sanitizeTelemetryText(u.location, 80)}`);
+  if (u.joinedAt) profileParts.push(`Joined CodeLens: ${u.joinedAt}`);
+  if (profileParts.length) lines.push(profileParts.join(" | "));
+  if (u.bio) lines.push(`Bio: ${sanitizeTelemetryText(u.bio, 160)}`);
+  if (u.skills?.length) {
+    lines.push(
+      `Self-reported skills: ${u.skills
+        .map((s) => `${sanitizeTelemetryText(s.name, 40)}${s.level ? ` (${sanitizeTelemetryText(s.level, 20)})` : ""}`)
+        .join(", ")}`
+    );
+  }
+  const linkedHandles = [];
+  if (u.handles?.codeforces) linkedHandles.push(`CF:${sanitizeTelemetryText(u.handles.codeforces, 40)}`);
+  if (u.handles?.github) linkedHandles.push(`GH:${sanitizeTelemetryText(u.handles.github, 60)}`);
+  if (u.handles?.leetcode) linkedHandles.push(`LC:${sanitizeTelemetryText(u.handles.leetcode, 40)}`);
+  if (linkedHandles.length) lines.push(`Handles on profile: ${linkedHandles.join(" | ")}`);
   lines.push("");
 
   // — Codeforces block —
   if (ctx.codeforces) {
     const cf = ctx.codeforces;
     lines.push("--- CODEFORCES ---");
-    lines.push(`Handle: ${cf.handle} | Rating: ${cf.currentRating} (${cf.rank}) | Peak: ${cf.peakRating} (${cf.peakRank})`);
-    lines.push(`Solved: ${cf.totalSolved} | Acceptance: ${cf.acceptanceRate}% | Contests: ${cf.contestsParticipated} | Best Rank: ${cf.bestContestRank ?? "N/A"}`);
+    lines.push(
+      `Handle: ${sanitizeTelemetryText(cf.handle, 40)} | Rating: ${cf.currentRating} (${sanitizeTelemetryText(cf.rank, 30)}) | Peak: ${cf.peakRating} (${sanitizeTelemetryText(cf.peakRank, 30)})`
+    );
+    const cfGeo = [cf.organization, cf.city, cf.country].filter(Boolean).map((v) => sanitizeTelemetryText(v, 60));
+    if (cfGeo.length) lines.push(`Affiliation/Location: ${cfGeo.join(", ")}`);
+    lines.push(
+      `Solved: ${cf.totalSolved} | Submissions: ${cf.totalSubmissions ?? 0} | Acceptance: ${cf.acceptanceRate}% | Contests: ${cf.contestsParticipated} | Best Rank: ${cf.bestContestRank ?? "N/A"}`
+    );
+    lines.push(
+      `Verdicts: AC ${cf.acceptedSubmissions ?? 0} | WA ${cf.wrongAnswers ?? 0} | TLE ${cf.timeLimitExceeded ?? 0} | RE ${cf.runtimeErrors ?? 0} | CE ${cf.compilationErrors ?? 0}`
+    );
     lines.push(`Streak: ${cf.currentStreak} days current / ${cf.longestStreak} days longest`);
-    lines.push(`Consistency Pattern: ${cf.consistencyType.toUpperCase()} | Rating Trajectory: ${cf.ratingTrajectory.toUpperCase()}`);
+    lines.push(
+      `Consistency Pattern: ${String(cf.consistencyType || "unknown").toUpperCase()} | Rating Trajectory: ${String(cf.ratingTrajectory || "insufficient_data").toUpperCase()}`
+    );
+    if (cf.syncStatus === "syncing") {
+      lines.push("Sync Status: Currently syncing fresh submissions");
+    } else if (cf.syncStatus === "failed") {
+      lines.push(`Sync Status: Last sync failed${cf.syncError ? ` (${sanitizeTelemetryText(cf.syncError, 120)})` : ""}`);
+    }
 
-    if (cf.lastContests.length > 0) {
+    if (cf.byRating?.length) {
+      lines.push(
+        `Difficulty Breakdown: ${cf.byRating.map((b) => `${b.rating}(${b.count})`).join(", ")}`
+      );
+    }
+
+    if (cf.topLanguages?.length) {
+      lines.push(
+        `Top CF Languages: ${cf.topLanguages.map((l) => `${sanitizeTelemetryText(l.name, 40)}(${l.count})`).join(", ")}`
+      );
+    }
+
+    if (cf.lastContests?.length) {
       const contestStr = cf.lastContests
-        .map((c) => `[${c.name?.slice(0, 30)}] rank#${c.rank} ${c.change >= 0 ? "+" : ""}${c.change}`)
+        .map(
+          (c) =>
+            `[${sanitizeTelemetryText(c.name, 55)}] rank#${c.rank} ${c.change >= 0 ? "+" : ""}${c.change}`
+        )
         .join(" | ");
       lines.push(`Last ${cf.lastContests.length} Contests: ${contestStr}`);
     }
 
-    if (cf.rustiest5Tags.length > 0) {
-      lines.push("");
+    if (cf.topTags?.length) {
+      lines.push(
+        `Top Tags Solved: ${cf.topTags.map((t) => `${sanitizeTelemetryText(t.tag, 40)}(${t.totalSolved})`).join(", ")}`
+      );
+    }
+
+    if (cf.strongest5Tags?.length) {
+      lines.push(
+        `Strongest Topics (fresh & practiced): ${cf.strongest5Tags
+          .map((t) => `${sanitizeTelemetryText(t.tag, 40)}(${t.totalSolved}, decay ${t.decayScore})`)
+          .join(", ")}`
+      );
+    }
+
+    if (cf.rustiest5Tags?.length) {
       lines.push("SKILL DECAY ANALYSIS (rustiest topics — where consistency has broken down):");
       for (const t of cf.rustiest5Tags) {
         lines.push(
-          `  [${t.status.toUpperCase()}] ${t.tag}: ${t.totalSolved} solved, last ${t.daysSinceLastSolve}d ago, decay score ${t.decayScore}`
+          `  [${String(t.status || "rusty").toUpperCase()}] ${sanitizeTelemetryText(t.tag, 40)}: ${t.totalSolved} solved, last ${t.daysSinceLastSolve}d ago, decay score ${t.decayScore}`
         );
       }
     }
 
-    if (cf.strongest5Tags.length > 0) {
-      lines.push("");
-      lines.push("STRONGEST TOPICS (actively practiced, high solves):");
+    if (cf.recentSolvedProblems?.length) {
       lines.push(
-        cf.strongest5Tags.map((t) => `${t.tag}(${t.totalSolved})`).join(", ")
+        `Recent Solved: ${cf.recentSolvedProblems
+          .map(
+            (p) =>
+              `${sanitizeTelemetryText(p.name, 80)}${p.rating ? `[${p.rating}]` : ""}`
+          )
+          .join(" | ")}`
       );
     }
 
+    if (cf.recentFailedProblems?.length) {
+      lines.push(
+        `Recent Unsolved/Struggled: ${cf.recentFailedProblems
+          .map(
+            (p) =>
+              `${sanitizeTelemetryText(p.name, 80)}${p.rating ? `[${p.rating}]` : ""}(${sanitizeTelemetryText(p.verdict, 25)})`
+          )
+          .join(" | ")}`
+      );
+    }
+
+    lines.push("");
+  } else if (ctx.cfStatus?.state === "pending_verification") {
+    lines.push(
+      `--- CODEFORCES: Pending verification for handle ${sanitizeTelemetryText(ctx.cfStatus.handle, 40)} ---`
+    );
     lines.push("");
   } else {
     lines.push("--- CODEFORCES: Not connected ---");
@@ -383,34 +789,144 @@ function buildPromptBlock(ctx) {
   if (ctx.github) {
     const gh = ctx.github;
     lines.push("--- GITHUB ---");
-    lines.push(`Username: ${gh.username ?? "N/A"} | Activity Health: ${gh.activityHealth.toUpperCase()} | Consistency Score: ${gh.consistencyScore ?? "N/A"}/100`);
-    lines.push(`Last repo push: ${gh.daysSinceLastPush !== null ? `${gh.daysSinceLastPush} days ago` : "unknown"} | Commits (last year): ${gh.totalCommits} | Owned repos: ${gh.totalRepos ?? "N/A"} | Total stars: ${gh.totalStars}`);
-    lines.push(`Longest active streak: ${gh.longestStreak ?? "N/A"} days | Active days in last year: ${gh.activeDaysInYear ?? "N/A"}`);
-    if (gh.totalPRs !== null) lines.push(`Pull requests: ${gh.totalPRs}`);
-    if (gh.topLanguages?.length) {
-      lines.push(`Top languages: ${gh.topLanguages.join(", ")}`);
+    lines.push(
+      `Username: @${sanitizeTelemetryText(gh.username, 60) || "N/A"} | Activity Health: ${String(gh.activityHealth || "unknown").toUpperCase()} | Consistency: ${gh.consistencyScore ?? "N/A"}/100`
+    );
+    const ghMeta = [];
+    if (gh.company) ghMeta.push(`Company: ${sanitizeTelemetryText(gh.company, 80)}`);
+    if (gh.location) ghMeta.push(`Location: ${sanitizeTelemetryText(gh.location, 80)}`);
+    if (Number.isFinite(gh.followers)) ghMeta.push(`Followers: ${gh.followers}`);
+    if (gh.orgs?.length) ghMeta.push(`Orgs: ${gh.orgs.map((o) => sanitizeTelemetryText(o, 50)).join(", ")}`);
+    if (ghMeta.length) lines.push(ghMeta.join(" | "));
+    if (gh.bio) lines.push(`GitHub Bio: ${sanitizeTelemetryText(gh.bio, 140)}`);
+
+    const contribTotal = gh.totalContributions !== null && gh.totalContributions !== undefined
+      ? ` | Total Contributions (52w): ${gh.totalContributions}`
+      : "";
+    lines.push(
+      `Last repo push: ${gh.daysSinceLastPush !== null ? `${gh.daysSinceLastPush} days ago` : "unknown"} | Commits (52w): ${gh.totalCommits}${contribTotal} | Owned repos: ${gh.totalRepos ?? "N/A"} | Stars: ${gh.totalStars}`
+    );
+    lines.push(
+      `Longest streak: ${gh.longestStreak ?? "N/A"}d | Active days (52w): ${gh.activeDaysInYear ?? "N/A"} | Scores: Collab ${gh.collabScore ?? "N/A"}/100, OS ${gh.osScore ?? "N/A"}/100, Diversity ${gh.diversityScore ?? "N/A"}/100`
+    );
+
+    const prParts = [];
+    if (gh.totalPRs !== null) prParts.push(`PRs (52w): ${gh.totalPRs}`);
+    if (gh.mergedPRCount !== null) {
+      const authored = gh.totalAuthoredPRs !== null ? `/${gh.totalAuthoredPRs}` : "";
+      prParts.push(`Merged: ${gh.mergedPRCount}${authored}`);
     }
+    if (gh.mergeRatio !== null) prParts.push(`Merge Rate: ${gh.mergeRatio}%`);
+    if (gh.totalReviews !== null) prParts.push(`Reviews: ${gh.totalReviews}`);
+    if (gh.totalIssues !== null || gh.totalIssuesOpened !== null) {
+      prParts.push(`Issues: ${gh.totalIssues ?? gh.totalIssuesOpened}`);
+    }
+    if (prParts.length) lines.push(prParts.join(" | "));
+
+    if (gh.topLanguages?.length) {
+      const langStr = gh.topLanguages
+        .map((l) => {
+          const name = sanitizeTelemetryText(l.name, 40);
+          if (l.sharePct !== null && l.sharePct !== undefined) return `${name} (${l.sharePct}%)`;
+          if (l.repoCount !== null && l.repoCount !== undefined) return `${name} (${l.repoCount} repos)`;
+          return name;
+        })
+        .join(", ");
+      lines.push(`Top Languages: ${langStr}`);
+    }
+
+    if (gh.topRepos?.length) {
+      lines.push("Flagship Repos (by stars):");
+      for (const r of gh.topRepos) {
+        const extras = [];
+        if (r.language) extras.push(sanitizeTelemetryText(r.language, 30));
+        if (r.stars) extras.push(`${r.stars}★`);
+        if (r.forks) extras.push(`${r.forks} forks`);
+        if (r.topics?.length) extras.push(`topics: ${r.topics.map((t) => sanitizeTelemetryText(t, 30)).join("/")}`);
+        const desc = r.description ? ` — ${sanitizeTelemetryText(r.description, 90)}` : "";
+        lines.push(`  - ${sanitizeTelemetryText(r.name, 60)}${extras.length ? ` (${extras.join(", ")})` : ""}${desc}`);
+      }
+    }
+
     if (gh.recentRepos?.length) {
-      const repoStr = gh.recentRepos.map((r) => `${r.name}${r.language ? ` (${r.language})` : ""}`).join(", ");
-      lines.push(`Recently active repos: ${repoStr}`);
+      lines.push("Recently Pushed Repos:");
+      for (const r of gh.recentRepos) {
+        const extras = [];
+        if (r.language) extras.push(sanitizeTelemetryText(r.language, 30));
+        if (r.stars) extras.push(`${r.stars}★`);
+        const desc = r.description ? ` — ${sanitizeTelemetryText(r.description, 80)}` : "";
+        lines.push(`  - ${sanitizeTelemetryText(r.name, 60)}${extras.length ? ` (${extras.join(", ")})` : ""}${desc}`);
+      }
+    }
+
+    if (gh.topCommitRepos?.length) {
+      lines.push(
+        `Most Committed Repos (52w): ${gh.topCommitRepos
+          .map((c) => `${sanitizeTelemetryText(c.repo, 80)}(${c.commits}${c.language ? `, ${sanitizeTelemetryText(c.language, 30)}` : ""})`)
+          .join(", ")}`
+      );
+    }
+
+    if (gh.recentMergedPRs?.length) {
+      lines.push(
+        `Recent Merged PRs: ${gh.recentMergedPRs
+          .map((pr) => `${sanitizeTelemetryText(pr.title, 80)}${pr.repo ? ` [${sanitizeTelemetryText(pr.repo, 80)}]` : ""}`)
+          .join(" | ")}`
+      );
+    }
+
+    if (gh.starredTopics?.length) {
+      lines.push(`Interests (starred topics): ${gh.starredTopics.map((t) => sanitizeTelemetryText(t, 30)).join(", ")}`);
+    }
+    if (gh.starredLangs?.length) {
+      lines.push(`Starred Repo Languages: ${gh.starredLangs.map((l) => sanitizeTelemetryText(l, 30)).join(", ")}`);
     }
     lines.push("");
+  } else if (ctx.githubStatus?.state === "token_expired") {
+    lines.push(
+      `--- GITHUB: Connected (@${sanitizeTelemetryText(ctx.githubStatus.username, 60) || "unknown"}), but token expired — ask user to reconnect ---`
+    );
+    lines.push("");
+  } else if (ctx.githubStatus?.state === "sync_pending") {
+    lines.push(
+      `--- GITHUB: Connected (@${sanitizeTelemetryText(ctx.githubStatus.username, 60) || "unknown"}), data not synced yet ---`
+    );
+    lines.push("");
   } else {
-    lines.push("--- GITHUB: Not connected or not synced yet ---");
+    lines.push("--- GITHUB: Not connected ---");
     lines.push("");
   }
 
+  // — Contests block —
+  if (ctx.contests?.reminders?.length) {
+    lines.push("--- CONTEST REMINDERS ---");
+    for (const c of ctx.contests.reminders) {
+      lines.push(`  - ${sanitizeTelemetryText(c.name, 70)} (${c.startsIn}, ${c.startDateUtc || "TBD"})`);
+    }
+    lines.push("");
+  }
+
+  if (ctx.contests?.upcoming?.length) {
+    lines.push("--- UPCOMING CODEFORCES CONTESTS ---");
+    for (const c of ctx.contests.upcoming) {
+      lines.push(`  - ${sanitizeTelemetryText(c.name, 70)} (${c.startsIn}, ${c.startDateUtc || "TBD"})`);
+    }
+    lines.push("");
+  }
 
   // — Goals block —
-  if (ctx.goals.length > 0) {
+  if (ctx.goals?.length) {
     lines.push("--- ACTIVE GOALS ---");
     for (const g of ctx.goals) {
-      lines.push(`  [${g.type?.toUpperCase()}] ${g.title}: ${g.progress}/${g.target ?? "?"} ${g.deadline ? `(deadline: ${g.deadline})` : ""}`);
+      lines.push(
+        `  [${sanitizeTelemetryText(g.type, 20).toUpperCase()}] ${sanitizeTelemetryText(g.title, 100)}: ${g.progress}/${g.target ?? "?"}${g.deadline ? ` (deadline: ${g.deadline})` : ""}`
+      );
     }
     lines.push("");
   }
 
   lines.push("=== END REPORT ===");
+  lines.push("</user_telemetry>");
 
   return lines.join("\n");
 }
