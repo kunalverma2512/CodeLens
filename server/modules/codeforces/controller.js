@@ -68,7 +68,8 @@ class CodeforcesController {
    */
   static async getRecentSubmissions(req, res, next) {
     try {
-      const count = Math.min(parseInt(req.query.count) || 20, 100);
+      const parsed = Number.parseInt(req.query.count, 10);
+      const count = Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 100) : 20;
       const submissions = await CodeforcesService.getRecentSubmissions(
         req.user._id,
         count

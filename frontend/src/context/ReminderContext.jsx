@@ -69,3 +69,7 @@ export function useReminders() {
   }
   return ctx;
 }
+
+export function useOptionalReminders() {
+  return useContext(ReminderContext);
+}

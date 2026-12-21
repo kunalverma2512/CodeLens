@@ -39,12 +39,20 @@ class ContestService {
    */
   static async syncCodeforcesContests({ fetchContests = cfGetContestList } = {}) {
     const contests = await fetchContests(false);
+    if (!Array.isArray(contests)) {
+      return { synced: 0 };
+    }
 
     // Every phase we care about tracking locally. Testing phases are
     // included so a cached BEFORE/CODING document is never left stranded —
     // it must be able to transition all the way to FINISHED.
     const trackedPhases = ["BEFORE", "CODING", "PENDING_SYSTEM_TEST", "SYSTEM_TEST", "FINISHED"];
-    const relevant = contests.filter((c) => trackedPhases.includes(c.phase));
+    const relevant = contests.filter(
+      (c) =>
+        trackedPhases.includes(c.phase) &&
+        Number.isFinite(c.startTimeSeconds) &&
+        Number.isFinite(c.durationSeconds)
+    );
 
     const activeOrTesting = relevant.filter((c) => c.phase !== "FINISHED");
 
@@ -71,6 +79,16 @@ class ContestService {
     const docs = [...activeOrTesting, ...finishedById.values()].map(normalizeContest);
 
     await ContestRepository.bulkUpsertContests(docs);
+
+    // Reconcile contests cancelled/deleted by Codeforces (removed from full contest.list)
+    if (contests.length > 0 && existingNonFinishedIds.size > 0) {
+      const seenIds = new Set(contests.map((c) => c.id));
+      const cancelledIds = [...existingNonFinishedIds].filter((id) => !seenIds.has(id));
+      if (cancelledIds.length > 0) {
+        await ContestRepository.removeCancelledContests("codeforces", cancelledIds);
+      }
+    }
+
     await ContestRepository.pruneStaleReminders("codeforces");
 
     return { synced: docs.length };

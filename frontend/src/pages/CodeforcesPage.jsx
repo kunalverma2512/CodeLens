@@ -4,7 +4,7 @@ import VerifyModal from "../components/codeforces/VerifyModal";
 
 // ── Rank colour helper ───────────────────────────────────────────────────────
 const RANK_COLORS = {
-  legendary: "text-red-600",
+  "legendary grandmaster": "text-red-600",
   "international grandmaster": "text-red-500",
   grandmaster: "text-red-400",
   "international master": "text-orange-500",
@@ -32,18 +32,18 @@ function StatCard({ label, value, sub }) {
   );
 }
 
-/** Heatmap: renders a 52-week grid from dailyActivity map */
+/** Heatmap: renders a 52-week grid from dailyActivity map (pure UTC keys — DST safe) */
 function ActivityHeatmap({ dailyActivity = {} }) {
-  const today = new Date();
+  const now = new Date();
+  const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const DAY_MS = 86_400_000;
   const weeks = [];
 
   // Build 52 weeks × 7 days
   for (let w = 51; w >= 0; w--) {
     const week = [];
     for (let d = 6; d >= 0; d--) {
-      const date = new Date(today);
-      date.setDate(today.getDate() - (w * 7 + d));
-      const key = date.toISOString().slice(0, 10);
+      const key = new Date(todayUtcMs - (w * 7 + d) * DAY_MS).toISOString().slice(0, 10);
       week.push({ key, count: dailyActivity[key] || 0 });
     }
     weeks.push(week);
@@ -56,8 +56,6 @@ function ActivityHeatmap({ dailyActivity = {} }) {
     if (count <= 10) return "bg-gray-800 border-gray-900";
     return "bg-black border-black";
   };
-
-  const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
   return (
     <div>
@@ -101,21 +99,12 @@ function RatingChart({ history = [] }) {
   const minR = Math.min(...ratings) - 50;
   const maxR = Math.max(...ratings) + 50;
 
-  const toX = (i) => PAD + (i / (history.length - 1)) * (W - 2 * PAD);
-  const toY = (r) => H - PAD - ((r - minR) / (maxR - minR)) * (H - 2 * PAD);
+  const toX = (i) =>
+    history.length <= 1 ? W / 2 : PAD + (i / (history.length - 1)) * (W - 2 * PAD);
+  const toY = (r) =>
+    maxR === minR ? H / 2 : H - PAD - ((r - minR) / (maxR - minR)) * (H - 2 * PAD);
 
   const points = history.map((h, i) => `${toX(i)},${toY(h.newRating)}`).join(" ");
-
-  // Draw coloured band zones
-  const zones = [
-    { maxR: 1200, color: "#e5e5e5", label: "Newbie" },
-    { maxR: 1400, color: "#d4edda", label: "Pupil" },
-    { maxR: 1600, color: "#cce5ff", label: "Specialist" },
-    { maxR: 1900, color: "#d6d6ff", label: "Expert" },
-    { maxR: 2100, color: "#ffe8cc", label: "CM" },
-    { maxR: 2400, color: "#ffd6d6", label: "Master" },
-    { maxR: Infinity, color: "#ffb3b3", label: "GM+" },
-  ];
 
   return (
     <div className="w-full overflow-x-auto">
@@ -308,7 +297,9 @@ export default function CodeforcesPage() {
     loading,
     syncing,
     error,
+    clearError,
     verificationCode,
+    pendingHandle,
     connectLoading,
     connectError,
     initiateConnect,
@@ -333,6 +324,21 @@ export default function CodeforcesPage() {
   if (!isConnected) {
     return (
       <>
+        {isPending && (
+          <div className="bg-black text-white border-b-[4px] border-black px-6 py-4">
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+              <p className="font-black uppercase tracking-widest text-xs sm:text-sm">
+                Pending verification for handle: {pendingHandle || "your account"}
+              </p>
+              <button
+                onClick={() => setModalOpen(true)}
+                className="px-5 py-2 bg-white text-black font-black uppercase tracking-widest text-xs hover:bg-gray-200 transition-colors"
+              >
+                Resume Verification →
+              </button>
+            </div>
+          </div>
+        )}
         <NotConnectedPage onOpenModal={() => setModalOpen(true)} />
         <VerifyModal
           isOpen={modalOpen}
@@ -340,6 +346,8 @@ export default function CodeforcesPage() {
           initiateConnect={initiateConnect}
           verifyConnect={verifyConnect}
           verificationCode={verificationCode}
+          pendingHandle={pendingHandle}
+          isPending={isPending}
           connectLoading={connectLoading}
           connectError={connectError}
         />
@@ -421,7 +429,7 @@ export default function CodeforcesPage() {
           </div>
         </div>
 
-        {/* Last synced */}
+        {/* Last synced & status */}
         {profile?.lastSyncedAt && (
           <div className="max-w-7xl mx-auto mt-4">
             <p className="text-xs font-bold uppercase tracking-widest text-gray-500">
@@ -430,6 +438,33 @@ export default function CodeforcesPage() {
           </div>
         )}
       </div>
+
+      {/* ── Sync status banners ─────────────────────────────────────────── */}
+      {(syncing || profile?.syncStatus === "syncing") && (
+        <div className="max-w-7xl mx-auto px-6 pt-6">
+          <div className="border-[4px] border-black bg-gray-50 px-6 py-4 flex items-center gap-4">
+            <div className="w-4 h-4 border-[3px] border-black border-t-transparent rounded-full animate-spin flex-shrink-0" />
+            <p className="font-black uppercase tracking-widest text-xs sm:text-sm">
+              Syncing Codeforces submissions and rating history...
+            </p>
+          </div>
+        </div>
+      )}
+      {profile?.syncStatus === "failed" && !syncing && (
+        <div className="max-w-7xl mx-auto px-6 pt-6">
+          <div className="border-[4px] border-black bg-[#ffeb3b] px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+            <p className="font-black uppercase tracking-widest text-xs sm:text-sm">
+              Last sync failed{profile.syncError ? `: ${profile.syncError}` : "."}
+            </p>
+            <button
+              onClick={refresh}
+              className="px-4 py-2 bg-black text-white font-black uppercase tracking-widest text-xs hover:bg-gray-800 transition-colors"
+            >
+              Retry Sync
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ── Core Stats Grid ────────────────────────────────────────────── */}
       <section className="max-w-7xl mx-auto px-6 py-12 sm:py-16">
@@ -527,8 +562,15 @@ export default function CodeforcesPage() {
 
       {/* Error toast */}
       {error && (
-        <div className="fixed bottom-6 right-6 bg-black text-white border-[4px] border-white px-6 py-4 shadow-[8px_8px_0_0_rgba(255,255,255,0.3)]">
+        <div className="fixed bottom-6 right-6 bg-black text-white border-[4px] border-white px-6 py-4 shadow-[8px_8px_0_0_rgba(255,255,255,0.3)] flex items-center gap-4">
           <p className="font-black uppercase tracking-widest text-sm">{error}</p>
+          <button
+            onClick={clearError}
+            aria-label="Dismiss error"
+            className="font-black text-lg leading-none hover:text-gray-300"
+          >
+            ×
+          </button>
         </div>
       )}
     </div>

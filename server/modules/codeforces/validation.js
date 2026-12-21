@@ -19,17 +19,25 @@ export const validate = (schema) => (req, res, next) => {
 
 // ── Schemas ──────────────────────────────────────────────────────────────────
 
+const HANDLE_REGEX = /^[a-zA-Z0-9_\-.]+$/;
+
 export const initiateConnectionSchema = z.object({
   handle: z
     .string()
     .trim()
     .min(3, "Handle must be at least 3 characters")
     .max(24, "Handle too long")
-    .regex(/^[a-zA-Z0-9_\-.]+$/, "Invalid Codeforces handle format"),
+    .regex(HANDLE_REGEX, "Invalid Codeforces handle format"),
 });
 
 export const verifyConnectionSchema = z.object({
-  handle: z.string().trim().min(3).max(24),
+  handle: z
+    .string()
+    .trim()
+    .min(3, "Handle must be at least 3 characters")
+    .max(24, "Handle too long")
+    .regex(HANDLE_REGEX, "Invalid Codeforces handle format")
+    .optional(),
 });
 
 export const disconnectSchema = z.object({}).optional();

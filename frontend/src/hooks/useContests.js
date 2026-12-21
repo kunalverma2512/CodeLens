@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useOptionalReminders } from "../context/ReminderContext";
 import {
   getUpcomingCodeforcesContests,
   getMyReminderIds,
@@ -9,6 +10,7 @@ import {
 
 export const useContests = () => {
   const { isAuthenticated } = useAuth();
+  const reminderCtx = useOptionalReminders();
 
   const [contests, setContests] = useState([]);
   const [reminderIds, setReminderIds] = useState([]);
@@ -89,6 +91,7 @@ export const useContests = () => {
       } else {
         await addContestReminder(contestId);
       }
+      reminderCtx?.refetch?.();
     } catch (err) {
       setReminderIds((prev) =>
         hasReminder ? [...prev, contestId] : prev.filter((id) => id !== contestId)
@@ -100,11 +103,16 @@ export const useContests = () => {
   const contestsWithMeta = useMemo(() => {
     return contests.map((contest) => {
       const startMs = contest.startTimeSeconds * 1000;
+      const endMs = startMs + (contest.durationSeconds || 0) * 1000;
       const isTesting = ["PENDING_SYSTEM_TEST", "SYSTEM_TEST"].includes(contest.phase);
+      // Treat a BEFORE contest whose start time has already arrived (between hourly syncs) as live
+      const isRunning =
+        (contest.phase === "CODING" && now >= startMs) ||
+        (contest.phase === "BEFORE" && now >= startMs && now < endMs);
       return {
         ...contest,
         hasReminder: reminderIds.includes(contest.contestId),
-        isRunning: contest.phase === "CODING" && now >= startMs,
+        isRunning,
         isTesting,
         msUntilStart: startMs - now,
       };

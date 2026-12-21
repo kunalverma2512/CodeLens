@@ -7,6 +7,11 @@ import {
   cfGetUserStatus,
 } from "../../utils/codeforcesApi.js";
 
+const DAY_MS = 86_400_000;
+const STATUS_PAGE_SIZE = 5000;
+const STATUS_MAX_PAGES = 5; // Up to 25,000 submissions
+const SYNC_STALE_MS = 10 * 60 * 1000;
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 /**
@@ -15,47 +20,76 @@ import {
 const generateVerificationCode = () =>
   crypto.randomBytes(5).toString("hex").toUpperCase().slice(0, 8);
 
-/**
- * Computes the activity heatmap and streak from raw submissions.
- * Returns { dailyActivity, currentStreak, longestStreak }
- */
-const computeActivityData = (submissions) => {
-  const dailyActivity = {};
+const toUtcDateKey = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-  for (const sub of submissions) {
-    const date = new Date(sub.creationTimeSeconds * 1000)
-      .toISOString()
-      .slice(0, 10); // "YYYY-MM-DD"
-    dailyActivity[date] = (dailyActivity[date] || 0) + 1;
+const safeMapKey = (raw) =>
+  String(raw).replace(/\./g, "_").replace(/^\$+/, "");
+
+const toPlainObject = (value) => {
+  if (!value) return {};
+  if (value instanceof Map) return Object.fromEntries(value);
+  return typeof value === "object" ? value : {};
+};
+
+/**
+ * Computes the current UTC streak from a dailyActivity map/object.
+ * Starts at today (UTC) if active today, otherwise yesterday (UTC) so a user's
+ * streak does not drop to 0 simply because they haven't submitted yet today.
+ * Future-dated entries are ignored.
+ */
+export const computeCurrentStreakFromDailyActivity = (dailyActivity, nowMs = Date.now()) => {
+  const activity = toPlainObject(dailyActivity);
+  const todayKey = toUtcDateKey(nowMs);
+  const yesterdayKey = toUtcDateKey(nowMs - DAY_MS);
+
+  let cursorMs;
+  if (activity[todayKey] > 0) {
+    cursorMs = nowMs;
+  } else if (activity[yesterdayKey] > 0) {
+    cursorMs = nowMs - DAY_MS;
+  } else {
+    return 0;
   }
 
-  // Compute streak
-  const dates = Object.keys(dailyActivity).sort();
-  let currentStreak = 0;
-  let longestStreak = 0;
-  let tempStreak = 0;
-
-  const today = new Date().toISOString().slice(0, 10);
-  const sortedDesc = [...dates].reverse();
-
-  for (let i = 0; i < sortedDesc.length; i++) {
-    const expected = new Date(Date.now() - i * 86_400_000)
-      .toISOString()
-      .slice(0, 10);
-    if (sortedDesc[i] === expected) {
-      currentStreak++;
+  let streak = 0;
+  // Bound loop to prevent runaway iteration on malformed data
+  for (let i = 0; i < 3650; i++) {
+    const key = toUtcDateKey(cursorMs);
+    if (activity[key] > 0) {
+      streak++;
+      cursorMs -= DAY_MS;
     } else {
       break;
     }
   }
+  return streak;
+};
 
+/**
+ * Computes the activity heatmap and streak from raw submissions.
+ * Returns { dailyActivity, currentStreak, longestStreak }
+ */
+const computeActivityData = (submissions, nowMs = Date.now()) => {
+  const dailyActivity = {};
+  const todayKey = toUtcDateKey(nowMs);
+
+  for (const sub of submissions) {
+    if (!Number.isFinite(sub?.creationTimeSeconds)) continue;
+    const dateKey = toUtcDateKey(sub.creationTimeSeconds * 1000);
+    if (dateKey > todayKey) continue;
+    dailyActivity[dateKey] = (dailyActivity[dateKey] || 0) + 1;
+  }
+
+  const dates = Object.keys(dailyActivity).sort();
+  const currentStreak = computeCurrentStreakFromDailyActivity(dailyActivity, nowMs);
+
+  let longestStreak = 0;
+  let tempStreak = 0;
   for (let i = 0; i < dates.length; i++) {
     if (i === 0) {
       tempStreak = 1;
     } else {
-      const prev = new Date(dates[i - 1]);
-      const curr = new Date(dates[i]);
-      const diff = (curr - prev) / 86_400_000;
+      const diff = (Date.parse(`${dates[i]}T00:00:00Z`) - Date.parse(`${dates[i - 1]}T00:00:00Z`)) / DAY_MS;
       tempStreak = diff === 1 ? tempStreak + 1 : 1;
     }
     longestStreak = Math.max(longestStreak, tempStreak);
@@ -68,6 +102,7 @@ const computeActivityData = (submissions) => {
  * Aggregates full submission array into stats buckets.
  */
 const computeStats = (submissions) => {
+  const langCounts = new Map();
   const stats = {
     totalSubmissions: submissions.length,
     acceptedSubmissions: 0,
@@ -78,35 +113,44 @@ const computeStats = (submissions) => {
     byRating: {},
     byTag: {},
     byVerdict: {},
-    byLanguage: {},
+    byLanguage: [],
     solvedSet: new Set(),
   };
 
   for (const sub of submissions) {
-    const verdict = sub.verdict;
+    const verdict = sub?.verdict;
 
-    // Verdict counts
-    stats.byVerdict[verdict] = (stats.byVerdict[verdict] || 0) + 1;
-    if (verdict === "OK") stats.acceptedSubmissions++;
-    else if (verdict === "WRONG_ANSWER") stats.wrongAnswers++;
-    else if (verdict === "TIME_LIMIT_EXCEEDED") stats.timeLimitExceeded++;
-    else if (verdict === "RUNTIME_ERROR") stats.runtimeErrors++;
-    else if (verdict === "COMPILATION_ERROR") stats.compilationErrors++;
-
-    // Language counts
-    if (sub.programmingLanguage) {
-      stats.byLanguage[sub.programmingLanguage] =
-        (stats.byLanguage[sub.programmingLanguage] || 0) + 1;
+    // Verdict counts (skip missing/queued undefined verdicts)
+    if (verdict) {
+      const verdictKey = safeMapKey(verdict);
+      stats.byVerdict[verdictKey] = (stats.byVerdict[verdictKey] || 0) + 1;
+      if (verdict === "OK") stats.acceptedSubmissions++;
+      else if (verdict === "WRONG_ANSWER") stats.wrongAnswers++;
+      else if (verdict === "TIME_LIMIT_EXCEEDED") stats.timeLimitExceeded++;
+      else if (verdict === "RUNTIME_ERROR") stats.runtimeErrors++;
+      else if (verdict === "COMPILATION_ERROR") stats.compilationErrors++;
     }
 
-    // Solved problem deduplication
-    if (verdict === "OK" && sub.problem) {
-      const key = `${sub.problem.contestId || ""}_${sub.problem.index || ""}`;
+    // Language counts (stored as [{ name, count }] so dotted names like "Node.js" work in MongoDB)
+    if (sub?.programmingLanguage) {
+      const lang = String(sub.programmingLanguage).trim();
+      if (lang) {
+        langCounts.set(lang, (langCounts.get(lang) || 0) + 1);
+      }
+    }
+
+    // Solved problem deduplication (include problemsetName/name when contestId is absent)
+    if (verdict === "OK" && sub?.problem) {
+      const p = sub.problem;
+      const key = p.contestId != null
+        ? `${p.contestId}_${p.index || ""}`
+        : `${p.problemsetName || "unknown"}_${p.index || ""}_${p.name || ""}`;
+
       if (!stats.solvedSet.has(key)) {
         stats.solvedSet.add(key);
 
         // By difficulty rating
-        const r = sub.problem.rating;
+        const r = p.rating;
         if (r) {
           const bucket =
             r >= 2500
@@ -118,12 +162,19 @@ const computeStats = (submissions) => {
         }
 
         // By tag
-        for (const tag of sub.problem.tags || []) {
-          stats.byTag[tag] = (stats.byTag[tag] || 0) + 1;
+        for (const tag of p.tags || []) {
+          const tagKey = safeMapKey(tag);
+          if (tagKey) {
+            stats.byTag[tagKey] = (stats.byTag[tagKey] || 0) + 1;
+          }
         }
       }
     }
   }
+
+  stats.byLanguage = Array.from(langCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count]) => ({ name, count }));
 
   const totalSolved = stats.solvedSet.size;
   const successRate =
@@ -133,6 +184,18 @@ const computeStats = (submissions) => {
 
   delete stats.solvedSet;
   return { ...stats, totalSolved, successRate };
+};
+
+const fetchAllSubmissions = async (handle) => {
+  const all = [];
+  for (let page = 0; page < STATUS_MAX_PAGES; page++) {
+    const from = page * STATUS_PAGE_SIZE + 1;
+    const batch = await cfGetUserStatus(handle, from, STATUS_PAGE_SIZE);
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    all.push(...batch);
+    if (batch.length < STATUS_PAGE_SIZE) break;
+  }
+  return all;
 };
 
 // ── Service Class ─────────────────────────────────────────────────────────────
@@ -148,17 +211,22 @@ class CodeforcesService {
     try {
       cfUsers = await cfGetUserInfo(handle);
     } catch (err) {
+      if (err.isNotFound) {
+        throw new ApiError(404, `Codeforces handle "${handle}" not found.`);
+      }
+      throw new ApiError(503, "Codeforces API is temporarily unavailable. Please try again shortly.");
+    }
+
+    if (!Array.isArray(cfUsers) || cfUsers.length !== 1 || !cfUsers[0]?.handle) {
       throw new ApiError(404, `Codeforces handle "${handle}" not found.`);
     }
 
     const cfUser = cfUsers[0];
-    if (!cfUser) {
-      throw new ApiError(404, `Codeforces handle "${handle}" not found.`);
-    }
+    const canonicalHandle = cfUser.handle.toLowerCase();
 
-    // 2. Check handle not already taken by another CodeLens user
-    const existingProfile = await CodeforcesRepository.findProfileByHandle(handle.toLowerCase());
-    if (existingProfile && String(existingProfile.user) !== String(userId)) {
+    // 2. Check handle not already VERIFIED by another CodeLens user
+    const existingVerified = await CodeforcesRepository.findVerifiedProfileByHandle(canonicalHandle);
+    if (existingVerified && String(existingVerified.user) !== String(userId)) {
       throw new ApiError(
         409,
         "This Codeforces handle is already connected to another account."
@@ -172,7 +240,7 @@ class CodeforcesService {
     // 4. Save minimal profile as "pending verification"
     await CodeforcesRepository.upsertProfile(userId, {
       user: userId,
-      handle: handle.toLowerCase(),
+      handle: canonicalHandle,
       avatar: cfUser.avatar || "",
       titlePhoto: cfUser.titlePhoto || "",
       firstName: cfUser.firstName,
@@ -187,7 +255,7 @@ class CodeforcesService {
     });
 
     return {
-      handle,
+      handle: canonicalHandle,
       verificationCode,
       message: `Set your Codeforces Last Name to "${verificationCode}" and click Verify.`,
       expiresInMinutes: 15,
@@ -196,25 +264,49 @@ class CodeforcesService {
 
   /**
    * Step 2: User confirms they updated their surname.
-   * We re-fetch from CF and compare the lastName field.
+   * Always verifies against the stored pending `profile.handle` — never trusts client handle.
    */
-  static async verifyConnection(userId, handle) {
+  static async verifyConnection(userId, clientHandle) {
     // 1. Fetch our pending profile
     const profile = await CodeforcesRepository.findProfileByUserId(userId);
-    if (!profile || !profile.verificationCode) {
+    if (!profile || !profile.verificationCode || !profile.handle) {
       throw new ApiError(400, "No pending verification. Please re-initiate connection.");
     }
 
-    if (new Date() > profile.verificationExpiry) {
+    if (profile.verificationExpiry && new Date() > profile.verificationExpiry) {
       throw new ApiError(400, "Verification code expired. Please re-initiate connection.");
     }
 
-    // 2. Re-fetch from Codeforces
+    const handleToVerify = profile.handle.toLowerCase();
+
+    // Reject client attempts to swap the handle during verification
+    if (
+      clientHandle !== undefined &&
+      clientHandle !== null &&
+      String(clientHandle).trim().toLowerCase() !== handleToVerify
+    ) {
+      throw new ApiError(400, "Handle does not match your pending verification.");
+    }
+
+    // Re-check uniqueness before completing verification
+    const existingVerified = await CodeforcesRepository.findVerifiedProfileByHandle(handleToVerify);
+    if (existingVerified && String(existingVerified.user) !== String(userId)) {
+      throw new ApiError(
+        409,
+        "This Codeforces handle is already connected to another account."
+      );
+    }
+
+    // 2. Re-fetch strictly the pending handle from Codeforces
     let cfUsers;
     try {
-      cfUsers = await cfGetUserInfo(handle);
+      cfUsers = await cfGetUserInfo(handleToVerify);
     } catch {
       throw new ApiError(502, "Could not contact Codeforces API. Try again.");
+    }
+
+    if (!Array.isArray(cfUsers) || cfUsers.length !== 1 || !cfUsers[0]?.handle) {
+      throw new ApiError(404, `Codeforces handle "${handleToVerify}" not found.`);
     }
 
     const cfUser = cfUsers[0];
@@ -228,88 +320,120 @@ class CodeforcesService {
       );
     }
 
-    // 3. Mark verified, clear verification code
-    await CodeforcesRepository.upsertProfile(userId, {
-      isVerified: true,
-      verificationCode: null,
-      verificationExpiry: null,
-    });
+    const canonicalHandle = cfUser.handle.toLowerCase();
 
-    // 4. Update user handles
-    await CodeforcesRepository.setUserCodeforcesHandle(userId, handle.toLowerCase());
+    // 3. Mark verified, clear verification code, persist canonical handle
+    try {
+      await CodeforcesRepository.upsertProfile(userId, {
+        handle: canonicalHandle,
+        isVerified: true,
+        verificationCode: null,
+        verificationExpiry: null,
+        syncStatus: "idle",
+        syncError: null,
+      });
+    } catch (err) {
+      if (err?.code === 11000) {
+        throw new ApiError(409, "This Codeforces handle is already connected to another account.");
+      }
+      throw err;
+    }
 
-    // 5. Trigger background full sync
-    CodeforcesService.syncUserData(userId, handle).catch((err) =>
+    // 4. Update user handle
+    await CodeforcesRepository.setUserCodeforcesHandle(userId, canonicalHandle);
+
+    // 5. Trigger background full sync (sequentially, reusing prefetched cfUser)
+    CodeforcesService.syncUserData(userId, canonicalHandle, { prefetchedUser: cfUser }).catch((err) =>
       console.error("[CF Sync Error]", err.message)
     );
 
     return {
       message: "Codeforces account connected successfully! Data is syncing in the background.",
-      handle,
+      handle: canonicalHandle,
       isVerified: true,
     };
   }
 
   /**
-   * Full data sync: fetch all submissions, rating history, and update stats.
-   * Called after verification and on manual refresh.
+   * Full data sync: fetch submissions, rating history, and update stats.
+   * Uses an atomic DB sync lock and sequential CF API calls to respect 1 req/2s.
    */
-  static async syncUserData(userId, handle) {
-    await CodeforcesRepository.updateSyncStatus(userId, "syncing");
+  static async syncUserData(userId, handle, { prefetchedUser = null } = {}) {
+    const lockedProfile = await CodeforcesRepository.acquireSyncLock(userId, SYNC_STALE_MS);
+    if (!lockedProfile) {
+      return { message: "Sync skipped (already running or account disconnected)." };
+    }
+
+    const targetHandle = lockedProfile.handle || String(handle).toLowerCase();
 
     try {
-      // 1. Re-fetch user info
-      const [cfUsers, ratingHistory, submissions] = await Promise.all([
-        cfGetUserInfo(handle),
-        cfGetUserRating(handle),
-        cfGetUserStatus(handle, 1, 10000),
-      ]);
+      // 1. Fetch sequentially (global queue in codeforcesApi also enforces >=2.1s spacing)
+      let cfUser = prefetchedUser;
+      if (!cfUser) {
+        const cfUsers = await cfGetUserInfo(targetHandle);
+        if (!Array.isArray(cfUsers) || cfUsers.length !== 1 || !cfUsers[0]?.handle) {
+          throw new ApiError(404, `Codeforces handle "${targetHandle}" not found.`);
+        }
+        cfUser = cfUsers[0];
+      }
 
-      const cfUser = cfUsers[0];
+      const ratingHistory = await cfGetUserRating(targetHandle);
+      const submissions = await fetchAllSubmissions(targetHandle);
 
-      // 2. Compute stats from submissions
-      const stats = computeStats(submissions);
-      const activityData = computeActivityData(submissions);
+      // Abort writes if the user disconnected while CF API calls were in flight
+      const stillVerified = await CodeforcesRepository.findVerifiedProfileByUserId(userId);
+      if (!stillVerified) {
+        return { message: "Sync aborted (account disconnected)." };
+      }
 
-      // 3. Compute contest participation count from rating history
-      stats.contestsParticipated = ratingHistory.length;
-      if (ratingHistory.length > 0) {
-        const ranks = ratingHistory.map((r) => r.rank).filter(Boolean);
+      // 2. Compute stats & activity
+      const safeSubmissions = Array.isArray(submissions) ? submissions : [];
+      const safeRatingHistory = Array.isArray(ratingHistory) ? ratingHistory : [];
+      const stats = computeStats(safeSubmissions);
+      const activityData = computeActivityData(safeSubmissions);
+
+      // 3. Contest participation stats
+      stats.contestsParticipated = safeRatingHistory.length;
+      if (safeRatingHistory.length > 0) {
+        const ranks = safeRatingHistory.map((r) => r.rank).filter(Boolean);
         stats.bestRank = ranks.length ? Math.min(...ranks) : null;
         stats.worstRank = ranks.length ? Math.max(...ranks) : null;
       }
 
-      // 4. Persist grouped submission documents
-      const submissionDocs = submissions.map((sub) => ({
-        user: userId,
-        submissionId: sub.id,
-        contestId: sub.contestId,
-        creationTimeSeconds: sub.creationTimeSeconds,
-        relativeTimeSeconds: sub.relativeTimeSeconds,
-        problem: sub.problem,
-        programmingLanguage: sub.programmingLanguage,
-        verdict: sub.verdict,
-        testset: sub.testset,
-        passedTestCount: sub.passedTestCount,
-        timeConsumedMillis: sub.timeConsumedMillis,
-        memoryConsumedBytes: sub.memoryConsumedBytes,
-        points: sub.points,
-        author: sub.author
-          ? {
-              participantType: sub.author.participantType,
-              ghost: sub.author.ghost,
-              room: sub.author.room,
-              startTimeSeconds: sub.author.startTimeSeconds,
-            }
-          : undefined,
-      }));
+      // 4. Persist submissions (batched upsert with $set so updated verdicts persist)
+      const submissionDocs = safeSubmissions
+        .filter((sub) => Number.isFinite(sub?.id) && Number.isFinite(sub?.creationTimeSeconds))
+        .map((sub) => ({
+          user: userId,
+          submissionId: sub.id,
+          contestId: sub.contestId,
+          creationTimeSeconds: sub.creationTimeSeconds,
+          relativeTimeSeconds: sub.relativeTimeSeconds,
+          problem: sub.problem,
+          programmingLanguage: sub.programmingLanguage,
+          verdict: sub.verdict,
+          testset: sub.testset,
+          passedTestCount: sub.passedTestCount,
+          timeConsumedMillis: sub.timeConsumedMillis,
+          memoryConsumedBytes: sub.memoryConsumedBytes,
+          points: sub.points,
+          author: sub.author
+            ? {
+                participantType: sub.author.participantType,
+                ghost: sub.author.ghost,
+                room: sub.author.room,
+                startTimeSeconds: sub.author.startTimeSeconds,
+              }
+            : undefined,
+        }));
 
       await CodeforcesRepository.bulkUpsertSubmissions(submissionDocs);
 
-      // 5. Persist rating history
-      const ratingDocs = ratingHistory.map((r) => ({
+      // 5. Persist rating history (batched upsert with $set so re-rated contests persist)
+      const canonicalHandle = cfUser.handle.toLowerCase();
+      const ratingDocs = safeRatingHistory.map((r) => ({
         user: userId,
-        handle: handle.toLowerCase(),
+        handle: canonicalHandle,
         contestId: r.contestId,
         contestName: r.contestName,
         rank: r.rank,
@@ -321,9 +445,9 @@ class CodeforcesService {
 
       await CodeforcesRepository.bulkUpsertRatingHistory(ratingDocs);
 
-      // 6. Update full profile
-      await CodeforcesRepository.upsertProfile(userId, {
-        handle: cfUser.handle.toLowerCase(),
+      // 6. Final check before updating profile (never upsert after disconnect)
+      const updated = await CodeforcesRepository.updateVerifiedProfile(userId, {
+        handle: canonicalHandle,
         email: cfUser.email,
         firstName: cfUser.firstName,
         lastName: cfUser.lastName,
@@ -348,18 +472,25 @@ class CodeforcesService {
         },
         syncStatus: "success",
         syncError: null,
+        syncStartedAt: null,
         lastSyncedAt: new Date(),
       });
 
+      if (!updated) {
+        return { message: "Sync aborted (account disconnected)." };
+      }
+
       return { message: "Sync complete." };
     } catch (err) {
-      await CodeforcesRepository.updateSyncStatus(userId, "failed", err.message);
+      await CodeforcesRepository.updateSyncStatus(userId, "failed", err.message).catch((updateErr) =>
+        console.error("[CF Sync Status Error]", updateErr.message)
+      );
       throw err;
     }
   }
 
   /**
-   * Get the full stored profile + rating history for a user.
+   * Get the full stored profile for a user (with live-computed currentStreak).
    */
   static async getProfile(userId) {
     const profile = await CodeforcesRepository.findProfileByUserId(userId);
@@ -374,7 +505,15 @@ class CodeforcesService {
         verificationCode: profile.verificationCode,
       };
     }
-    return { connected: true, profile };
+
+    const plainProfile = profile.toObject ? profile.toObject() : profile;
+    if (plainProfile.stats?.dailyActivity) {
+      plainProfile.stats.currentStreak = computeCurrentStreakFromDailyActivity(
+        plainProfile.stats.dailyActivity
+      );
+    }
+
+    return { connected: true, profile: plainProfile };
   }
 
   /**
@@ -385,8 +524,7 @@ class CodeforcesService {
     if (!profile || !profile.isVerified) {
       return [];
     }
-    const history = await CodeforcesRepository.getRatingHistory(userId);
-    return history;
+    return CodeforcesRepository.getRatingHistory(userId);
   }
 
   /**
@@ -407,6 +545,13 @@ class CodeforcesService {
     const profile = await CodeforcesRepository.findProfileByUserId(userId);
     if (!profile || !profile.isVerified) {
       throw new ApiError(400, "Connect and verify your Codeforces account first.");
+    }
+
+    if (profile.syncStatus === "syncing") {
+      const startedAt = profile.syncStartedAt ? new Date(profile.syncStartedAt).getTime() : 0;
+      if (Date.now() - startedAt < SYNC_STALE_MS) {
+        throw new ApiError(429, "A sync is already in progress. Please wait.");
+      }
     }
 
     const lastSync = profile.lastSyncedAt;
@@ -442,13 +587,17 @@ class CodeforcesService {
   }
 
   /**
-   * Get the dashboard summary widget data — lightweight.
+   * Get the dashboard summary widget data — lightweight (with live currentStreak).
    */
   static async getDashboardSummary(userId) {
     const profile = await CodeforcesRepository.findProfileByUserId(userId);
     if (!profile || !profile.isVerified) {
       return { connected: false };
     }
+
+    const currentStreak = profile.stats?.dailyActivity
+      ? computeCurrentStreakFromDailyActivity(profile.stats.dailyActivity)
+      : (profile.stats?.currentStreak || 0);
 
     return {
       connected: true,
@@ -459,11 +608,21 @@ class CodeforcesService {
       maxRank: profile.maxRank,
       totalSolved: profile.stats?.totalSolved || 0,
       contestsParticipated: profile.stats?.contestsParticipated || 0,
-      currentStreak: profile.stats?.currentStreak || 0,
+      currentStreak,
       longestStreak: profile.stats?.longestStreak || 0,
       lastSyncedAt: profile.lastSyncedAt,
+      syncStatus: profile.syncStatus,
       avatar: profile.avatar,
     };
+  }
+
+  // Test helpers (pure computation)
+  static _testComputeStats(submissions) {
+    return computeStats(submissions);
+  }
+
+  static _testComputeActivityData(submissions, nowMs) {
+    return computeActivityData(submissions, nowMs);
   }
 }
 

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../middlewares/authMiddleware.js";
 import { csrfProtection } from "../../middlewares/csrfProtection.js";
+import { cfAuthLimiter, cfRefreshLimiter } from "../../middlewares/rateLimiter.js";
 import CodeforcesController from "./controller.js";
 import {
   validate,
@@ -16,10 +17,10 @@ router.use(csrfProtection);
 
 // ── Connection Flow ──────────────────────────────────────────────────────────
 // Step 1: supply handle → get back verification code to set as CF surname
-router.post("/connect", validate(initiateConnectionSchema), CodeforcesController.initiateConnection);
+router.post("/connect", cfAuthLimiter, validate(initiateConnectionSchema), CodeforcesController.initiateConnection);
 
 // Step 2: confirm surname was updated → CF account linked
-router.post("/verify", validate(verifyConnectionSchema), CodeforcesController.verifyConnection);
+router.post("/verify", cfAuthLimiter, validate(verifyConnectionSchema), CodeforcesController.verifyConnection);
 
 // Disconnect CF account
 router.delete("/disconnect", CodeforcesController.disconnect);
@@ -38,6 +39,6 @@ router.get("/submissions", CodeforcesController.getRecentSubmissions);
 router.get("/dashboard", CodeforcesController.getDashboardSummary);
 
 // Manual sync trigger
-router.post("/refresh", CodeforcesController.refreshData);
+router.post("/refresh", cfRefreshLimiter, CodeforcesController.refreshData);
 
 export default router;

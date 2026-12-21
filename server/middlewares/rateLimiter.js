@@ -44,6 +44,41 @@ export const githubSyncLimiter = rateLimit({
   }
 });
 
+export const cfAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many Codeforces verification attempts. Please try again later.",
+  },
+  keyGenerator: (req) => {
+    if (req.user && req.user._id) {
+      return `cf-auth:${req.user._id.toString()}`;
+    }
+    return ipKeyGenerator(req.ip || req.socket?.remoteAddress || "unknown");
+  },
+});
+
+export const cfRefreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 6,
+  skipFailedRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many Codeforces refresh requests. Please wait before refreshing again.",
+  },
+  keyGenerator: (req) => {
+    if (req.user && req.user._id) {
+      return `cf-refresh:${req.user._id.toString()}`;
+    }
+    return ipKeyGenerator(req.ip || req.socket?.remoteAddress || "unknown");
+  },
+});
+
 // ── APEX Chat rate limiter ─────────────────────────────────────────────────────
 //
 // Why userId-keyed and NOT IP-keyed:
