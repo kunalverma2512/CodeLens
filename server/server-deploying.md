@@ -17,7 +17,7 @@
 7. [Updating GitHub OAuth App for Production](#7-updating-github-oauth-app-for-production)
 8. [Updating the Vercel Frontend](#8-updating-the-vercel-frontend)
 9. [MongoDB Atlas Configuration](#9-mongodb-atlas-configuration)
-10. [Gmail SMTP Setup for Nodemailer](#10-gmail-smtp-setup-for-nodemailer)
+10. [Brevo Transactional Email Setup](#10-brevo-transactional-email-setup)
 11. [Post-Deployment Smoke Tests](#11-post-deployment-smoke-tests)
 12. [Keeping Local Development Working](#12-keeping-local-development-working)
 13. [Common Errors and Their Fixes](#13-common-errors-and-their-fixes)
@@ -32,7 +32,7 @@ CodeLens is a developer intelligence platform. The server is a **Node.js + Expre
 - Fetches and caches Codeforces competitive programming data
 - Fetches and caches GitHub developer activity data
 - Powers the **APEX AI** chat system using Google Gemini (streaming SSE responses)
-- Sends transactional emails (OTP verification, password reset) via Gmail SMTP
+- Sends transactional emails (OTP verification, password reset) via **Brevo Transactional Email API**
 - Enforces rate limiting to protect against abuse and API quota exhaustion
 
 The frontend (React/Vite on Vercel) communicates with this server exclusively via REST API calls. All auth state is stored in secure HttpOnly cookies — no localStorage tokens.
@@ -53,7 +53,7 @@ Render (Node.js — https://codelens-api.onrender.com)
         ├── Google Gemini API (APEX AI responses)
         ├── Codeforces Public API (CP data, no auth needed)
         ├── GitHub REST + GraphQL API (developer activity)
-        └── Gmail SMTP (OTP emails via nodemailer)
+        └── Brevo API (OTP emails via HTTPS REST API)
 ```
 
 **Why two separate domains matter:**
@@ -73,7 +73,7 @@ All three of these are implemented correctly in this codebase as of 2026-06-03.
 The auth module handles all user identity. It supports two completely independent auth flows:
 
 #### Email + OTP Flow
-1. **Register** (`POST /api/auth/register`) — Creates user, sends 6-digit OTP to email via Gmail SMTP
+1. **Register** (`POST /api/auth/register`) — Creates user, sends 6-digit OTP to email via Brevo API
 2. **Verify OTP** (`POST /api/auth/verify-otp`) — Verifies OTP, sets HttpOnly cookies (access + refresh tokens)
 3. **Login** (`POST /api/auth/login`) — Validates credentials, sets cookies
 4. **Forgot Password** (`POST /api/auth/forgot-password`) — Sends reset OTP via email
@@ -145,7 +145,7 @@ Two transactional emails:
 1. **Verification OTP** — Sent when user registers. Contains a 6-digit code, styled HTML email with CodeLens branding.
 2. **Password Reset OTP** — Sent when user requests password reset. Contains a 6-digit code.
 
-Uses **Nodemailer** with Gmail SMTP (port 587 / STARTTLS). Requires a Gmail App Password (not your regular Gmail password).
+Uses the **Brevo Transactional Email HTTP API** (HTTPS POST to Brevo's API) — avoids SMTP port blocking and IPv6 issues on Render.
 
 ---
 
@@ -196,16 +196,17 @@ These are ALL the environment variables you must set in Render's dashboard:
 | `JWT_ACCESS_EXPIRES_IN` | `15m` | Access token lifetime |
 | `JWT_REFRESH_SECRET` | Different 64+ random chars | Must differ from JWT_SECRET |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | Refresh token lifetime |
+| `CSRF_SECRET` | 32+ random hex chars | Optional (recommended) — falls back to HMAC derived from `JWT_SECRET` |
 | `CLIENT_URL` | `https://your-app.vercel.app` | Your Vercel URL — no trailing slash |
 | `GITHUB_CLIENT_ID` | From GitHub OAuth App | |
 | `GITHUB_CLIENT_SECRET` | From GitHub OAuth App | |
 | `GITHUB_CALLBACK_URL` | `https://your-api.onrender.com/api/auth/github/callback` | Must match what's in GitHub OAuth App settings |
 | `GITHUB_STATE_SECRET` | 32+ random chars | Optional but recommended |
+| `GITHUB_TOKEN_ENCRYPTION_KEY` | 64-char hex key | Optional (recommended) — AES-256-GCM encryption for GitHub tokens at rest |
 | `GEMINI_API_KEY` | From Google AI Studio | |
-| `SMTP_HOST` | `smtp.gmail.com` | |
-| `SMTP_PORT` | `587` | |
-| `SMTP_USER` | `youremail@gmail.com` | |
-| `SMTP_PASS` | 16-char Gmail App Password | NOT your Gmail password |
+| `BREVO_API_KEY` | From Brevo SMTP & API | API key for transactional emails |
+| `BREVO_SENDER_EMAIL` | `verified-sender@example.com` | Verified sender address in Brevo |
+| `BREVO_SENDER_NAME` | `CodeLens` | Display name for outgoing emails |
 
 > **Generating secure secrets:** Use `node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"` locally to generate JWT secrets.
 
@@ -298,20 +299,16 @@ Note: The `dbName` is hardcoded in `config/db.js` as `"CodeLens"`. You don't nee
 
 ---
 
-## 10. Gmail SMTP Setup for Nodemailer
+## 10. Brevo Transactional Email Setup
 
-Using your regular Gmail password will NOT work. Gmail requires an **App Password**.
+CodeLens sends OTP emails over HTTPS using the **Brevo Transactional Email API**.
 
-### How to Generate a Gmail App Password
-1. Go to your Google Account → **Security**
-2. Make sure **2-Step Verification** is ON
-3. Go to **Security → App Passwords** (search for it if hidden)
-4. Click **Select app → Mail**, **Select device → Other** → type "CodeLens Server"
-5. Click **Generate**
-6. Copy the 16-character password shown (spaces don't matter — copy without them)
-7. Use this as `SMTP_PASS` in Render
-
-Your `SMTP_USER` is your full Gmail address (e.g., `kunalvermah8@gmail.com`).
+### How to Configure Brevo
+1. Create a free account at [brevo.com](https://www.brevo.com/)
+2. Go to **Settings → SMTP & API → API Keys** and generate a new API key
+3. Copy the full key immediately and set it as `BREVO_API_KEY` in Render
+4. Go to **Senders, Domains & IPs → Senders** and add + verify your sender email address
+5. Set `BREVO_SENDER_EMAIL` to that verified email and `BREVO_SENDER_NAME` to `CodeLens`
 
 ### Verifying Email Works
 After deploying, test it by registering a new account through the live frontend. You should receive a verification OTP email within a few seconds.
@@ -390,10 +387,10 @@ So as long as your local `.env` has `NODE_ENV=development`, everything works loc
 **Cause:** Server crashes on startup because env var name mismatch.  
 **Fix:** Applied on 2026-06-03. Now uses `JWT_ACCESS_EXPIRES_IN` consistently.
 
-### Emails not sending / `ECONNREFUSED smtp.gmail.com`
-**Cause 1:** `SMTP_PASS` is your regular Gmail password — doesn't work, must use App Password.  
-**Cause 2:** `SMTP_PORT` being passed as a string to Nodemailer.  
-**Fix:** Applied on 2026-06-03. Port is now parsed with `parseInt`. Use App Password.
+### Emails not sending via Brevo
+**Cause 1:** `BREVO_API_KEY` is missing, revoked, or inactive in Render.  
+**Cause 2:** `BREVO_SENDER_EMAIL` is not verified in Brevo (**Senders, Domains & IPs → Senders**).  
+**Fix:** Verify the sender email in Brevo and double-check all three `BREVO_*` variables in Render.
 
 ### GitHub OAuth redirects to wrong URL
 **Cause:** `GITHUB_CALLBACK_URL` in Render env is still pointing to `localhost`.  
