@@ -15,7 +15,8 @@ test.describe('Smoke Tests', () => {
     const body = page.locator('body');
     await expect(body).toBeVisible();
     
-    // Check for a specific role to ensure React hydrated
-    await expect(page.getByRole('banner').or(page.getByRole('main'))).toBeVisible();
+    // Check semantic landmarks to ensure React hydrated cleanly
+    await expect(page.getByRole('banner')).toBeVisible();
+    await expect(page.getByRole('main')).toBeVisible();
   });
 });
