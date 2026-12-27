@@ -14,6 +14,7 @@ import aiRoutes from "./modules/ai/routes.js";
 import githubRoutes from "./modules/github/routes.js";
 import contestRoutes from "./modules/contests/routes.js";
 import { globalLimiter, apiLimiter } from "./middlewares/rateLimiter.js";
+import { runLockedReminderDispatch } from "./jobs/contestReminderJob.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -123,6 +124,41 @@ app.use((req, res, next) => {
 
 // Apply global rate limiter to all requests
 app.use(globalLimiter);
+
+// ── Internal Cron Trigger (header-secret only, mounted BEFORE cookieParser) ───
+const verifyCronSecret = (provided, expected) => {
+  if (typeof provided !== "string" || typeof expected !== "string" || !expected.trim()) {
+    return false;
+  }
+  const digestA = crypto.createHash("sha256").update(provided).digest();
+  const digestB = crypto.createHash("sha256").update(expected.trim()).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+};
+
+app.post("/api/internal/jobs/contest-reminders", async (req, res, next) => {
+  try {
+    const expectedSecret = process.env.CRON_SECRET;
+    if (!expectedSecret || !expectedSecret.trim()) {
+      return res.status(503).json({
+        success: false,
+        code: "CRON_NOT_CONFIGURED",
+        message: "Cron trigger is not configured.",
+      });
+    }
+    const provided = req.headers["x-cron-secret"];
+    if (!verifyCronSecret(provided, expectedSecret)) {
+      return res.status(401).json({
+        success: false,
+        code: "INVALID_CRON_SECRET",
+        message: "Unauthorized.",
+      });
+    }
+    const result = await runLockedReminderDispatch();
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+});
 
 // ── Cookie Parser ─────────────────────────────────────────────────────────────
 // Must come BEFORE routes so req.cookies is populated

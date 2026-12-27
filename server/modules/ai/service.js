@@ -698,7 +698,7 @@ class AiService {
         user: userId,
         isDeleted: false,
       },
-      { $set: { isDeleted: true } }
+      { $set: { isDeleted: true, deletedAt: new Date() } }
     );
 
     if (!deleted) {
@@ -706,6 +706,26 @@ class AiService {
     }
 
     return { deleted: true };
+  }
+
+  static async setConversationPinned(conversationId, userId, pinned) {
+    const safeId = assertValidConversationId(conversationId);
+
+    const updated = await ApexConversation.findOneAndUpdate(
+      {
+        _id: { $eq: String(safeId) },
+        user: userId,
+        isDeleted: false,
+      },
+      { $set: { pinned: Boolean(pinned) } },
+      { new: true }
+    );
+
+    if (!updated) {
+      throw new ApiError(404, "Conversation not found.");
+    }
+
+    return { _id: updated._id, pinned: Boolean(updated.pinned) };
   }
 
   static async sendMessage(conversationId, userId, userMessage, req, res) {

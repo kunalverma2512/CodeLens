@@ -80,10 +80,14 @@ const apexConversationSchema = new mongoose.Schema(
     },
 
     // Soft delete — we mark as deleted rather than removing from DB.
-    // Allows potential recovery and avoids accidental permanent loss.
+    // Auto-purged 30 days after deletion via partial TTL index below.
     isDeleted: {
       type: Boolean,
       default: false,
+    },
+    deletedAt: {
+      type: Date,
+      default: null,
     },
   },
   {
@@ -95,6 +99,11 @@ const apexConversationSchema = new mongoose.Schema(
 
 // Compound index: fetch all non-deleted conversations for a user, pinned first then most recent
 apexConversationSchema.index({ user: 1, isDeleted: 1, pinned: -1, updatedAt: -1 });
+// Auto-purge soft-deleted conversations after 30 days
+apexConversationSchema.index(
+  { deletedAt: 1 },
+  { expireAfterSeconds: 30 * 24 * 60 * 60, partialFilterExpression: { isDeleted: true } }
+);
 
 // ── Instance helpers ──────────────────────────────────────────────────────────
 

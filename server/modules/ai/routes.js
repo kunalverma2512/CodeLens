@@ -9,7 +9,11 @@ import {
   apexCreateConvLimiter,
   apexChatLimiter,
 } from "../../middlewares/rateLimiter.js";
-import { validateConversationId, validateSendMessage } from "./validation.js";
+import {
+  validateConversationId,
+  validateSendMessage,
+  validatePinConversation,
+} from "./validation.js";
 
 const router = Router();
 
@@ -75,6 +79,17 @@ router.post(
   validateSendMessage,
   apexChatLimiter,
   AiController.sendMessage
+);
+
+/**
+ * PATCH /api/ai/apex/conversations/:id/pin
+ * Pins or unpins a conversation in the sidebar.
+ */
+router.patch(
+  "/apex/conversations/:id/pin",
+  validateConversationId,
+  validatePinConversation,
+  AiController.pinConversation
 );
 
 /**

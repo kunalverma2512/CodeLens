@@ -201,3 +201,72 @@ export const sendPasswordResetOTP = async (email, otp) => {
     textContent,
   });
 };
+
+export const sendContestReminderEmail = async (
+  email,
+  { contestName, contestId, startTimeSeconds, durationSeconds }
+) => {
+  const safeName = String(contestName || `Codeforces Contest #${contestId}`)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+  const safeId = Number.isFinite(Number(contestId)) ? Math.floor(Number(contestId)) : "";
+  const contestUrl = safeId
+    ? `https://codeforces.com/contest/${safeId}`
+    : "https://codeforces.com/contests";
+  const startUtc = Number.isFinite(startTimeSeconds)
+    ? new Date(startTimeSeconds * 1000).toUTCString()
+    : "Soon";
+  const durationMinutes = Number.isFinite(durationSeconds)
+    ? Math.round(durationSeconds / 60)
+    : null;
+  const durationLabel =
+    durationMinutes !== null
+      ? durationMinutes >= 60
+        ? `${Math.floor(durationMinutes / 60)}h${durationMinutes % 60 ? ` ${durationMinutes % 60}m` : ""}`
+        : `${durationMinutes}m`
+      : "TBD";
+
+  const textContent = [
+    `Codeforces Contest Reminder: ${contestName || `Contest #${safeId}`}`,
+    "",
+    `Starts at: ${startUtc}`,
+    `Duration: ${durationLabel}`,
+    `Contest link: ${contestUrl}`,
+    "",
+    "You received this because you enabled contest reminders in CodeLens.",
+  ].join("\n");
+
+  const htmlContent = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Contest Starting Soon</title>
+    </head>
+    <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background-color: #f4f4f4; margin: 0; padding: 24px;">
+      <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb;">
+        <div style="background: #111317; padding: 24px; color: #ffffff;">
+          <p style="margin: 0 0 6px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #9ca3af;">CodeLens Contest Reminder</p>
+          <h1 style="margin: 0; font-size: 20px; font-weight: 600;">${safeName}</h1>
+        </div>
+        <div style="padding: 24px; color: #1f2937; font-size: 14px; line-height: 1.6;">
+          <p style="margin: 0 0 12px;">Your saved Codeforces contest starts in under 30 minutes.</p>
+          <p style="margin: 0 0 6px;"><strong>Start (UTC):</strong> ${startUtc}</p>
+          <p style="margin: 0 0 20px;"><strong>Duration:</strong> ${durationLabel}</p>
+          <a href="${contestUrl}" style="display: inline-block; background: #111317; color: #ffffff; text-decoration: none; padding: 10px 18px; font-size: 13px; font-weight: 600;">Open Contest</a>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  await sendEmail({
+    to: email,
+    subject: `Starting soon: ${String(contestName || `Codeforces #${safeId}`).slice(0, 80)}`,
+    htmlContent,
+    textContent,
+  });
+};

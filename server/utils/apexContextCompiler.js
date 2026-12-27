@@ -4,7 +4,7 @@ import CodeforcesRatingHistory from "../models/CodeforcesRatingHistory.js";
 import GithubData from "../models/GithubData.js";
 import User from "../models/User.js";
 import ContestRepository from "../modules/contests/repository.js";
-import GitHubService from "../modules/github/service.js";
+import GitHubService, { hydrateGithubDashboard } from "../modules/github/service.js";
 import { computeCurrentStreakFromDailyActivity } from "../modules/codeforces/service.js";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -78,7 +78,7 @@ function computeDecayScore(totalSolved, daysSinceLastSolve) {
   return parseFloat((totalSolved / (1 + daysSinceLastSolve)).toFixed(3));
 }
 
-function classifyConsistency(dailyActivity) {
+export function classifyConsistency(dailyActivity) {
   if (!dailyActivity || typeof dailyActivity !== "object") return "unknown";
 
   const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
@@ -495,7 +495,7 @@ export async function compileUserContext(userId, options = {}) {
   let githubContext = null;
 
   if (githubDoc?.data) {
-    const gh = githubDoc.data;
+    const gh = hydrateGithubDashboard(githubDoc.data);
     const metrics = gh.metrics ?? {};
     const profile = gh.profile ?? {};
 

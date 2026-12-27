@@ -152,6 +152,45 @@ class CodeforcesRepository {
       .lean();
   }
 
+  static async getSubmissionsForStats(userId) {
+    return CodeforcesSubmission.find(
+      { user: userId },
+      {
+        submissionId: 1,
+        creationTimeSeconds: 1,
+        verdict: 1,
+        programmingLanguage: 1,
+        problem: 1,
+        "author.participantType": 1,
+        _id: 0,
+      }
+    ).lean();
+  }
+
+  static async getTagLastSolvedMap(userId) {
+    const rows = await CodeforcesSubmission.aggregate([
+      {
+        $match: {
+          user: userId,
+          verdict: "OK",
+          "problem.tags.0": { $exists: true },
+        },
+      },
+      { $unwind: "$problem.tags" },
+      {
+        $group: {
+          _id: "$problem.tags",
+          lastSolvedSeconds: { $max: "$creationTimeSeconds" },
+        },
+      },
+    ]);
+    const map = {};
+    for (const row of rows || []) {
+      if (row?._id) map[String(row._id)] = row.lastSolvedSeconds;
+    }
+    return map;
+  }
+
   static async deleteSubmissionsByUserId(userId) {
     return CodeforcesSubmission.deleteMany({ user: userId });
   }

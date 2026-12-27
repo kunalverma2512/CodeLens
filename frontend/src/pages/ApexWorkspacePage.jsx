@@ -17,6 +17,8 @@ import {
   Copy,
   Check,
   Sparkles,
+  Pin,
+  PinOff,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import {
@@ -24,6 +26,7 @@ import {
   listConversations,
   loadConversation,
   deleteConversation,
+  togglePinConversation,
   sendMessage,
 } from "../services/apexService";
 import { LensCompanion } from "../components/illustrations/CodeLensArt";
@@ -331,7 +334,7 @@ function ThinkingBubble({ statusText }) {
 
 // ─── Sidebar Conversation Item ─────────────────────────────────────────────────
 
-function ConversationItem({ conv, isActive, onSelect, onDelete }) {
+function ConversationItem({ conv, isActive, onSelect, onDelete, onTogglePin }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   return (
@@ -350,7 +353,7 @@ function ConversationItem({ conv, isActive, onSelect, onDelete }) {
         }}
         aria-current={isActive ? "true" : undefined}
         className={`flex min-w-0 flex-1 items-start gap-2.5 rounded-none px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] ${
-          confirmingDelete ? "pr-2" : "pr-10"
+          confirmingDelete ? "pr-2" : "pr-16"
         }`}
       >
         <MessageSquare
@@ -400,14 +403,28 @@ function ConversationItem({ conv, isActive, onSelect, onDelete }) {
           </button>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => setConfirmingDelete(true)}
-          aria-label={`Delete conversation: ${conv.title}`}
-          className="absolute right-2 top-2.5 rounded-none p-1.5 text-slate-400 opacity-100 transition-all hover:bg-rose-500/15 hover:text-rose-300 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
+        <div className="absolute right-2 top-2.5 flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => onTogglePin(conv._id, !conv.pinned)}
+            aria-label={conv.pinned ? `Unpin conversation: ${conv.title}` : `Pin conversation: ${conv.title}`}
+            className={`rounded-none p-1.5 transition-all hover:bg-white/10 hover:text-white focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] ${
+              conv.pinned
+                ? "text-[#F15A29] opacity-100"
+                : "text-slate-400 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+            }`}
+          >
+            {conv.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmingDelete(true)}
+            aria-label={`Delete conversation: ${conv.title}`}
+            className="rounded-none p-1.5 text-slate-400 opacity-100 transition-all hover:bg-rose-500/15 hover:text-rose-300 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
     </div>
   );
@@ -730,6 +747,24 @@ export default function ApexWorkspacePage() {
     handleNewConversation(promptText);
   }, [location.pathname, location.state, navigate, handleNewConversation]);
 
+  const handleTogglePin = async (id, nextPinned) => {
+    try {
+      await togglePinConversation(id, nextPinned);
+      setConversations((prev) =>
+        prev
+          .map((c) => (c._id === id ? { ...c, pinned: nextPinned } : c))
+          .sort((a, b) => {
+            if (Boolean(b.pinned) !== Boolean(a.pinned)) {
+              return Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+            }
+            return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
+          })
+      );
+    } catch {
+      setError("Could not update pin state.");
+    }
+  };
+
   const handleDeleteConversation = async (id) => {
     if (activeConvId === id) {
       abortActiveStream();
@@ -880,6 +915,7 @@ export default function ApexWorkspacePage() {
                     isActive={conv._id === activeConvId}
                     onSelect={handleSelectConversation}
                     onDelete={handleDeleteConversation}
+                    onTogglePin={handleTogglePin}
                   />
                 ))}
               </>

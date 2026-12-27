@@ -130,6 +130,23 @@ class AiController {
       next(err);
     }
   }
+
+  /**
+   * PATCH /api/ai/apex/conversations/:id/pin
+   * Pins or unpins a conversation owned by the authenticated user.
+   */
+  static async pinConversation(req, res, next) {
+    try {
+      const conversation = await AiService.setConversationPinned(
+        req.params.id,
+        req.user._id,
+        req.body.pinned
+      );
+      res.json(ApiResponse.success("Conversation pin updated.", { conversation }));
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 
 export default AiController;

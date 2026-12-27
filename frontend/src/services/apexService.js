@@ -19,6 +19,9 @@ export const loadConversation = (conversationId) =>
 export const deleteConversation = (conversationId) =>
   api.delete(`/ai/apex/conversations/${encodeURIComponent(conversationId)}`);
 
+export const togglePinConversation = (conversationId, pinned) =>
+  api.patch(`/ai/apex/conversations/${encodeURIComponent(conversationId)}/pin`, { pinned });
+
 // ─────────────────────────────────────────────────────────────────────────────
 // SSE streaming endpoint (native fetch — NOT axios)
 // ─────────────────────────────────────────────────────────────────────────────

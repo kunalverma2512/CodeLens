@@ -271,7 +271,7 @@ class GitHubService {
     const activeDays = days.filter((d) => d.contributionCount > 0).length;
     const consistencyScore = Math.min(100, Math.round((activeDays / 365) * 100));
 
-    // --- Streak (longest consecutive active days)
+    // --- Streak (longest consecutive active days + live trailing currentStreak)
     let best = 0;
     let cur = 0;
     for (const d of days) {
@@ -279,21 +279,44 @@ class GitHubService {
       if (cur > best) best = cur;
     }
 
-    // --- Collaboration score: PRs + reviews + issues opened relative to commits
+    let currentStreak = 0;
+    if (days.length > 0) {
+      let idx = days.length - 1;
+      // Allow today to still be 0 before the developer commits later today
+      if ((days[idx]?.contributionCount || 0) === 0 && idx > 0) {
+        idx -= 1;
+      }
+      while (idx >= 0 && (days[idx]?.contributionCount || 0) > 0) {
+        currentStreak += 1;
+        idx -= 1;
+      }
+    }
+
+    // --- Collaboration score (0-100): log-scaled absolute activity so high solo commits never penalize
     const totalCommits = contributions?.totalCommitContributions || 0;
     const totalPRs     = contributions?.totalPullRequestContributions || 0;
     const totalReviews = contributions?.totalPullRequestReviewContributions || 0;
     const totalIssues  = contributions?.totalIssueContributions || 0;
-    const collabScore  = Math.min(100, Math.round(
-      ((totalPRs * 3 + totalReviews * 2 + totalIssues) / Math.max(totalCommits + 1, 1)) * 100
-    ));
+    const collabScore  = Math.min(
+      100,
+      Math.round(
+        Math.min(50, Math.log1p(totalPRs) * 14) +
+        Math.min(35, Math.log1p(totalReviews) * 12) +
+        Math.min(15, Math.log1p(totalIssues) * 6)
+      )
+    );
 
-    // --- Open source score: owned repos with stars
+    // --- Open source score (0-100): log-scaled total stars + starred owned repos
     const ownedRepos = (repos || []).filter((r) => !r.fork);
     const starredRepos = ownedRepos.filter((r) => r.stargazers_count > 0).length;
-    const osScore = Math.min(100, Math.round(
-      (starredRepos / Math.max(ownedRepos.length, 1)) * 100
-    ));
+    const totalOwnedStars = ownedRepos.reduce((s, r) => s + (r.stargazers_count || 0), 0);
+    const osScore = Math.min(
+      100,
+      Math.round(
+        Math.min(65, Math.log1p(totalOwnedStars) * 12) +
+        Math.min(35, Math.log1p(starredRepos) * 14)
+      )
+    );
 
     // --- Language diversity (owned repos only)
     const langs = {};
@@ -327,6 +350,7 @@ class GitHubService {
       diversityScore,
       mergeRatio,
       activeDays,
+      currentStreak,
       longestStreak: best,
       totalCommits,
       totalPRs,
@@ -568,13 +592,16 @@ class GitHubService {
         );
       }
 
-      const previousData = existingCache?.data || (await GithubData.findOne({ userId }).lean())?.data || null;
+      const previousData = existingCache?.data
+        ? hydrateGithubDashboard(existingCache.data)
+        : hydrateGithubDashboard((await GithubData.findOne({ userId }).lean())?.data || null);
       const { mergedData, isStale } = this.#mergeWithPreviousCache(freshData, previousData);
+      const compactData = compactGithubForStorage(mergedData);
 
       const now = new Date();
       const githubData = await GithubData.findOneAndUpdate(
         { userId },
-        { $set: { userId, data: mergedData, lastSyncedAt: now } },
+        { $set: { userId, data: compactData, lastSyncedAt: now } },
         { upsert: true, new: true }
       );
       await User.findByIdAndUpdate(userId, {
@@ -586,7 +613,7 @@ class GitHubService {
         }
       });
       return {
-        ...mergedData,
+        ...hydrateGithubDashboard(compactData),
         lastSyncedAt: githubData?.lastSyncedAt || now,
         isStale,
       };
@@ -611,7 +638,7 @@ class GitHubService {
 
     if (hasValidCache && cacheAge < GITHUB_CACHE_TTL_MS) {
       return {
-        ...cached.data,
+        ...hydrateGithubDashboard(cached.data),
         lastSyncedAt: cached.lastSyncedAt,
         isStale: false,
       };
@@ -627,7 +654,7 @@ class GitHubService {
       if (hasValidCache) {
         logger.warn({ err, userId: String(userId) }, "Serving stale GitHub cache after upstream error");
         return {
-          ...cached.data,
+          ...hydrateGithubDashboard(cached.data),
           lastSyncedAt: cached.lastSyncedAt,
           isStale: true,
         };
@@ -702,6 +729,64 @@ class GitHubService {
   static _testMergeWithPreviousCache(freshData, previousData) {
     return this.#mergeWithPreviousCache(freshData, previousData);
   }
+}
+
+/**
+ * Strips duplicated derived repo arrays before writing GithubData to MongoDB
+ * so each repository is stored once under `data.repos`.
+ */
+export function compactGithubForStorage(data) {
+  if (!data || typeof data !== "object") return data;
+  const compacted = { ...data };
+  delete compacted.ownedRepos;
+  delete compacted.forkedRepos;
+  delete compacted.topByStars;
+  delete compacted.recentlyPushed;
+  return compacted;
+}
+
+/**
+ * Reconstructs derived repo arrays (`ownedRepos`, `forkedRepos`, `topByStars`,
+ * `recentlyPushed`, `totalStars`, `totalForks`) from the canonical `data.repos` list.
+ */
+export function hydrateGithubDashboard(data) {
+  if (!data || typeof data !== "object") return data;
+  const repos = Array.isArray(data.repos) ? data.repos : [];
+  const ownedRepos = Array.isArray(data.ownedRepos)
+    ? data.ownedRepos
+    : repos.filter((r) => !r?.fork);
+  const forkedRepos = Array.isArray(data.forkedRepos)
+    ? data.forkedRepos
+    : repos.filter((r) => Boolean(r?.fork));
+  const topByStars = Array.isArray(data.topByStars)
+    ? data.topByStars
+    : [...ownedRepos]
+        .sort((a, b) => (b?.stargazers_count || 0) - (a?.stargazers_count || 0))
+        .slice(0, 10);
+  const recentlyPushed = Array.isArray(data.recentlyPushed)
+    ? data.recentlyPushed
+    : [...repos]
+        .sort((a, b) => new Date(b?.pushed_at || 0) - new Date(a?.pushed_at || 0))
+        .slice(0, 5);
+  const totalStars =
+    typeof data.totalStars === "number"
+      ? data.totalStars
+      : ownedRepos.reduce((s, r) => s + (r?.stargazers_count || 0), 0);
+  const totalForks =
+    typeof data.totalForks === "number"
+      ? data.totalForks
+      : ownedRepos.reduce((s, r) => s + (r?.forks_count || 0), 0);
+
+  return {
+    ...data,
+    repos,
+    ownedRepos,
+    forkedRepos,
+    topByStars,
+    recentlyPushed,
+    totalStars,
+    totalForks,
+  };
 }
 
 export default GitHubService;

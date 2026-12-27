@@ -19,6 +19,7 @@ const ContestReminderSchema = new mongoose.Schema(
     },
     contestId: { type: Number, required: true },
     notifiedAt: { type: Date, default: null },
+    emailSentAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
@@ -29,5 +30,7 @@ ContestReminderSchema.index(
 );
 // Supports contest sync cleanup queries (pruneStaleReminders, removeCancelledContests)
 ContestReminderSchema.index({ platform: 1, contestId: 1 });
+// Supports pre-contest reminder email dispatch queries
+ContestReminderSchema.index({ emailSentAt: 1, platform: 1, contestId: 1 });
 
 export default mongoose.model("ContestReminder", ContestReminderSchema);
