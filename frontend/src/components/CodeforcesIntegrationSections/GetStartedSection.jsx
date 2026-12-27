@@ -1,85 +1,64 @@
 import { Link } from "react-router-dom";
-import { TrendingUp, Flame, Puzzle, Trophy, BarChart2, Zap } from "lucide-react";
+import { ArrowRight, TrendingUp, BarChart2, Flame, Trophy } from "lucide-react";
+import { Button, SectionEyebrow } from "../ui/Primitives";
+import { MagneticButton, SpotlightCard } from "../plates/TactilePrimitives";
+
+const MODULES = [
+  { icon: TrendingUp, label: "Rating Curve", desc: "Per-contest delta & peak tier" },
+  { icon: BarChart2, label: "Verdict Split", desc: "AC, WA, TLE & RE breakdown" },
+  { icon: Flame, label: "Solve Streaks", desc: "Daily cadence & problem ratings" },
+  { icon: Trophy, label: "Live Contests", desc: "Division filters & reminders" },
+];
 
 export default function GetStartedSection() {
   return (
-    <section className="bg-white px-6 sm:px-12 lg:px-24 py-24">
-      <div className="max-w-6xl mx-auto w-full">
-        {/* Label */}
-        <span className="inline-block text-[10px] font-black tracking-widest border-2 border-black px-3 py-1 mb-8 uppercase">
-          Get Started
-        </span>
+    <section className="bg-white px-6 sm:px-10 lg:px-12 py-16 sm:py-22">
+      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="lg:col-span-6">
+          <SectionEyebrow dotColor="#2563EB" className="mb-3">
+            Ready to Sync
+          </SectionEyebrow>
+          <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#111317] mb-4">
+            Link your handle in under two minutes
+          </h2>
+          <p className="text-sm sm:text-base text-[#525866] leading-relaxed mb-7 max-w-xl">
+            Open the Codeforces dashboard in CodeLens, verify your handle with
+            the temporary code, and unlock structured contest and submission
+            analytics immediately.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <MagneticButton>
+              <Button as={Link} to="/codeforces" variant="primary" size="lg">
+                Connect Codeforces
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </MagneticButton>
+            <Button as={Link} to="/signup" variant="secondary" size="lg">
+              Create Account
+            </Button>
+          </div>
+        </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
-          {/* Left */}
-          <div>
-            <h2 className="text-4xl sm:text-5xl font-black uppercase tracking-tighter leading-none mb-6">
-              Connect Your<br />Codeforces Account
-            </h2>
-            <p className="text-sm font-bold uppercase tracking-widest text-gray-600 leading-relaxed mb-8">
-              Linking your Codeforces account takes less than two minutes. Sign
-              in to CodeLens, navigate to the Codeforces section, and follow
-              the verification steps. No password required.
-            </p>
-
-            {/* Steps */}
-            <div className="flex flex-col gap-4 mb-10">
-              {[
-                "Sign in or create a CodeLens account",
-                "Go to the Codeforces section from the dashboard",
-                "Enter your Codeforces handle",
-                "Place the verification code in your Codeforces profile",
-                "Click verify — your data syncs automatically",
-              ].map((step, i) => (
-                <div key={i} className="flex items-start gap-4">
-                  <span className="w-8 h-8 border-[3px] border-black flex items-center justify-center font-black text-sm flex-shrink-0">
-                    {i + 1}
-                  </span>
-                  <p className="text-xs font-bold uppercase tracking-widest text-gray-600 leading-relaxed pt-1">
-                    {step}
-                  </p>
+        <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-px bg-stone-200/90 border border-stone-200/90">
+          {MODULES.map((mod) => {
+            const Icon = mod.icon;
+            return (
+              <SpotlightCard
+                key={mod.label}
+                variant="paper"
+                accent="cobalt"
+                className="p-5 !border-0"
+              >
+                <div className="w-9 h-9 rounded-none bg-white border border-stone-200 flex items-center justify-center text-[#2563EB] mb-3">
+                  <Icon size={18} strokeWidth={2} />
                 </div>
-              ))}
-            </div>
-
-            {/* CTA Buttons */}
-            <div className="flex flex-wrap gap-4">
-              <Link
-                to="/codeforces"
-                className="px-8 py-4 bg-black text-white font-black uppercase tracking-widest text-sm border-[3px] border-black hover:bg-gray-900 transition-colors shadow-[6px_6px_0_0_rgba(0,0,0,0.2)]"
-              >
-                Connect Codeforces →
-              </Link>
-              <Link
-                to="/signup"
-                className="px-8 py-4 bg-white text-black font-black uppercase tracking-widest text-sm border-[3px] border-black hover:bg-gray-100 transition-colors"
-              >
-                Create Account
-              </Link>
-            </div>
-          </div>
-
-          {/* Right — feature preview with Lucide icons */}
-          <div className="grid grid-cols-2 gap-4">
-            {[
-              { icon: TrendingUp, label: "Rating History" },
-              { icon: Flame, label: "Activity Heatmap" },
-              { icon: Puzzle, label: "Problem Analytics" },
-              { icon: Trophy, label: "Contest Stats" },
-              { icon: BarChart2, label: "Submission Breakdown" },
-              { icon: Zap, label: "Streak Tracking" },
-            ].map(({ icon: Icon, label }) => (
-              <div
-                key={label}
-                className="border-[3px] border-black p-6 text-center shadow-[4px_4px_0_0_rgba(0,0,0,1)]"
-              >
-                <Icon size={28} strokeWidth={2} className="mx-auto mb-3" />
-                <p className="text-xs font-black uppercase tracking-widest">
-                  {label}
+                <p className="font-display text-sm font-bold text-[#111317]">
+                  {mod.label}
                 </p>
-              </div>
-            ))}
-          </div>
+                <p className="mt-1 text-xs text-[#525866]">{mod.desc}</p>
+              </SpotlightCard>
+            );
+          })}
         </div>
       </div>
     </section>

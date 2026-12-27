@@ -1,349 +1,594 @@
-import { motion, useScroll, useTransform } from "framer-motion";
-import { Bug, MonitorSmartphone, Zap, CheckCircle, FileText, ArrowRight, Code, Terminal, Server, ShieldCheck } from "lucide-react";
-import { useRef, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
-const BugReportsPage = () => {
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Bot,
+  Bug,
+  Check,
+  CheckCircle2,
+  Copy,
+  FileText,
+  GitBranch,
+  MonitorSmartphone,
+  Server,
+  ShieldCheck,
+} from "lucide-react";
+import { Button, Badge, SectionEyebrow } from "../components/ui/Primitives";
+import { SpotlightCard } from "../components/plates/TactilePrimitives";
+
+const CATEGORIES = [
+  {
+    id: "UI / Layout",
+    num: "01",
+    icon: MonitorSmartphone,
+    tone: "cobalt",
+    tag: "UI / UX",
+    title: "UI / Layout",
+    desc: "Layout breaks, responsive glitches, alignment issues, or contrast bugs across desktop and mobile.",
+  },
+  {
+    id: "Codeforces Sync",
+    num: "02",
+    icon: Server,
+    tone: "amber",
+    tag: "Sync",
+    title: "Codeforces Sync",
+    desc: "Handle lookup errors, submission verdict mismatches, stale ratings, or API rate-limit issues.",
+  },
+  {
+    id: "GitHub OAuth",
+    num: "03",
+    icon: GitBranch,
+    tone: "emerald",
+    tag: "Auth",
+    title: "GitHub OAuth",
+    desc: "OAuth callback issues, missing public repositories, or language breakdown sync failures.",
+  },
+  {
+    id: "APEX AI",
+    num: "04",
+    icon: Bot,
+    tone: "coral",
+    tag: "AI Coach",
+    title: "APEX AI",
+    desc: "Workspace streaming stalls, missing metric context, formatting quirks, or unexpected responses.",
+  },
+];
+
+const STEPS = [
+  {
+    step: "01",
+    title: "Reproducible steps",
+    desc: "List the exact sequence of actions that triggered the issue so maintainers can verify it quickly.",
+  },
+  {
+    step: "02",
+    title: "Expected vs. actual",
+    desc: "Contrast what you expected to see with what actually happened. Screenshots help accelerate triage.",
+  },
+  {
+    step: "03",
+    title: "Environment snapshot",
+    desc: "Your browser, viewport, and route are attached automatically below to eliminate back-and-forth.",
+  },
+];
+
+function detectBrowserName() {
+  if (typeof navigator === "undefined") return "Unknown";
+  const ua = navigator.userAgent;
+  if (ua.includes("Firefox/")) return `Firefox ${ua.match(/Firefox\/(\d+)/)?.[1] || ""}`.trim();
+  if (ua.includes("Edg/")) return `Edge ${ua.match(/Edg\/(\d+)/)?.[1] || ""}`.trim();
+  if (ua.includes("Chrome/")) return `Chrome ${ua.match(/Chrome\/(\d+)/)?.[1] || ""}`.trim();
+  if (ua.includes("Safari/") && ua.includes("Version/")) {
+    return `Safari ${ua.match(/Version\/(\d+)/)?.[1] || ""}`.trim();
+  }
+  return "Web Browser";
+}
+
+function getViewportLabel() {
+  if (typeof window === "undefined") return "—";
+  return `${window.innerWidth}×${window.innerHeight}`;
+}
+
+export default function BugReportsPage() {
   const location = useLocation();
+  const [category, setCategory] = useState("UI / Layout");
+  const [title, setTitle] = useState("");
+  const [steps, setSteps] = useState("1. Navigate to \n2. Interact with \n3. Observe ");
+  const [expected, setExpected] = useState("");
+  const [actual, setActual] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [viewport, setViewport] = useState(getViewportLabel);
+  const browser = useMemo(() => detectBrowserName(), []);
 
   useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [location.pathname]);
+    const onResize = () => setViewport(getViewportLabel());
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
-  const containerRef = useRef(null);
-  const { scrollYProgress } = useScroll({ target: containerRef, offset: ["start start", "end end"] });
-  const bgY = useTransform(scrollYProgress, [0, 1], ["0%", "50%"]);
+  const issueTitle = useMemo(() => {
+    const trimmed = title.trim();
+    return trimmed ? `[${category}] ${trimmed}` : `[${category}] Bug report`;
+  }, [category, title]);
 
-  const popIn = {
-    hidden: { opacity: 0, y: 60, scale: 0.9 },
-    visible: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.7, ease: [0.22, 1, 0.36, 1] } },
+  const markdownReport = useMemo(() => {
+    const lines = [
+      `## Category`,
+      category,
+      "",
+      `## Steps to Reproduce`,
+      steps.trim() || "1. Open the affected page\n2. Trigger the issue\n3. Observe the result",
+    ];
+    if (expected.trim()) {
+      lines.push("", `## Expected Behavior`, expected.trim());
+    }
+    if (actual.trim()) {
+      lines.push("", `## Actual Behavior`, actual.trim());
+    }
+    lines.push(
+      "",
+      `## Environment`,
+      `- **Viewport:** ${viewport}`,
+      `- **Browser:** ${browser}`,
+      `- **Route:** ${location.pathname}`
+    );
+    return lines.join("\n");
+  }, [category, steps, expected, actual, viewport, browser, location.pathname]);
+
+  const githubIssueUrl = useMemo(() => {
+    const params = new URLSearchParams({
+      title: issueTitle,
+      body: markdownReport,
+    });
+    return `https://github.com/kunalverma2512/CodeLens/issues/new?${params.toString()}`;
+  }, [issueTitle, markdownReport]);
+
+  const handleCopy = async () => {
+    const fullText = `# ${issueTitle}\n\n${markdownReport}`;
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = fullText;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "absolute";
+      textarea.style.left = "-9999px";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    }
   };
 
-  const slideRight = {
-    hidden: { opacity: 0, x: -50 },
-    visible: { opacity: 1, x: 0, transition: { duration: 0.7, ease: "easeOut" } },
-  };
-
-  const staggerContainer = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: { staggerChildren: 0.15, delayChildren: 0.1 },
-    },
-  };
+  const inputClassName =
+    "w-full rounded-none border border-stone-200 bg-white px-3.5 py-2.5 text-sm text-[#111317] placeholder:text-[#6E7685] transition-colors focus:border-[#111317] focus:outline-none focus:ring-2 focus:ring-[#F15A29]/25";
 
   return (
-    <div ref={containerRef} className="min-h-screen bg-white text-black selection:bg-black selection:text-white overflow-hidden">
-      
-      {/* ───── Dynamic Hero Section ───── */}
-      <section className="relative pt-16 pb-20 px-6 sm:px-8 lg:px-12 flex flex-col items-center text-center  bg-white overflow-hidden">
-        <div className="absolute inset-0 bg-white pointer-events-none z-0" />
-
-        {/* Extremely faint, professional dot matrix overlay */}
-        <div className="absolute inset-0 bg-[radial-gradient(#94a3b8_1px,transparent_1px)] [background-size:32px_32px] opacity-[0.15] pointer-events-none z-0"></div>
-
-        <motion.div 
-          className="relative z-20 max-w-5xl w-full mx-auto"
-          initial="hidden"
-          animate="visible"
-          variants={staggerContainer}
-        >
-          <div className="flex flex-col lg:flex-row gap-20 lg:gap-32 justify-center items-center">
-            {/* LEFT: Title */}
-            <motion.h1 variants={popIn} className="flex-1 text-5xl md:text-7xl lg:text-[100px] font-black tracking-tighter uppercase leading-[0.9] relative text-left">
-              <span className="block text-transparent bg-clip-text bg-gradient-to-r from-black via-gray-700 to-black">Help Us Build</span>
-              <span className="block relative inline-block mt-2">
-                Perfection
-                <motion.svg 
-                  initial={{ pathLength: 0 }}
-                  animate={{ pathLength: 1 }}
-                  transition={{ duration: 1.5, ease: "easeInOut", delay: 0.5 }}
-                  className="absolute -bottom-6 left-0 w-full h-6 text-zinc-400 opacity-80" viewBox="0 0 100 10" preserveAspectRatio="none"
-                >
-                  <path d="M0 5 Q 50 10 100 5" stroke="currentColor" strokeWidth="6" fill="transparent" />
-                </motion.svg>
-              </span>
-            </motion.h1>
-          
-           {/* RIGHT: Everything else */}
-           <div className="flex-1 flex flex-col items-start text-left">
-            <motion.div variants={popIn} className="flex justify-start mb-8">
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-none border border-black/10 bg-white/60 backdrop-blur-xl shadow-sm text-xs font-black uppercase tracking-[0.2em] text-gray-800">
-                <ShieldCheck className="w-8 h-4 text-zinc-500" />
+    <div className="w-full bg-white text-[#111317] overflow-x-clip">
+      {/* Hero */}
+      <section className="relative bg-white border-b border-stone-200/80 px-6 sm:px-10 lg:px-16 py-16 sm:py-24">
+        <div className="max-w-6xl mx-auto">
+          <div className="max-w-3xl mb-12">
+            <div className="mb-5">
+              <Badge tone="coral">
+                <ShieldCheck className="h-3.5 w-3.5" />
                 Quality Assurance
-              </div>
-            </motion.div>
-            <motion.p variants={popIn} className="text-lg md:text-xl font-bold tracking-widest uppercase text-gray-600 leading-relaxed mb-10 bg-red-100 backdrop-blur-sm p-4 rounded-xl">
-              Found a glitch in the matrix? Let us know. Your detailed reports directly empower our engineering team to ship a flawless experience.
-            </motion.p>
-          
-          {/* Organized Stats Row with Animations */}
-          <div className="flex flex-wrap lg:flex-nowrap items-center justify-start gap-2 sm:gap-4 mb-12">
-          <motion.div
-            variants={popIn}
-            whileHover={{ y: -5, scale: 1.05 }}
-            className="flex-1 min-w-0 flex items-center gap-2 sm:gap-4 px-3 sm:px-6 py-2 bg-white backdrop-blur-xl border-2 border-black rounded-none shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] cursor-default"
-          >
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-none bg-black border-2 border-black flex items-center justify-center shadow-sm shrink-0">
-              <CheckCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white" />
+              </Badge>
             </div>
-            <div className="text-left min-w-0">
-              <p className="text-[8px] sm:text-[10px] font-black uppercase tracking-[0.12em] sm:tracking-widest text-black/60 leading-none mb-1">
-                System Status
-              </p>
-              <p className="text-xs sm:text-sm font-black uppercase leading-none text-black">
-                All Nominal
-              </p>
+
+            <h1 className="font-display text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-[1.08] text-[#111317] mb-6">
+              Help us build a{" "}
+              <span className="text-[#6E7685]">sharper</span>{" "}
+              CodeLens.
+            </h1>
+
+            <p className="text-base sm:text-lg text-[#525866] leading-relaxed max-w-2xl mb-8">
+              Spotted a broken layout, sync snag, or unexpected error? Use the
+              interactive builder below to draft a clean Markdown report and
+              open it directly on GitHub Issues.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Button as="a" href="#report-builder" variant="primary" size="lg">
+                Build a Report
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+              <Button
+                as="a"
+                href="https://github.com/kunalverma2512/CodeLens/issues"
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="secondary"
+                size="lg"
+              >
+                <Bug className="h-4 w-4 text-[#F15A29]" />
+                Browse Open Issues
+                <ArrowUpRight className="h-4 w-4" />
+              </Button>
             </div>
-          </motion.div>
-
-            <motion.div variants={popIn} whileHover={{ y: -5, scale: 1.05 }} className="flex-1 min-w-0 flex items-center gap-2 sm:gap-4 px-3 sm:px-6 py-2 bg-white backdrop-blur-xl border-2 border-black rounded-none shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] cursor-default">
-              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-none bg-black border-2 border-black flex items-center justify-center shadow-sm shrink-0">
-                <Bug className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white" />
-              </div>
-              <div className="text-left min-w-0">
-                <p className="text-[8px] sm:text-[10px] font-black uppercase tracking-[0.12em] sm:tracking-widest text-black/60 leading-none mb-1">Avg Resolution</p>
-                <p className="text-xs sm:text-sm font-black uppercase leading-none text-black">&lt; 24 Hours</p>
-              </div>
-            </motion.div>
-
-            <motion.div variants={popIn} whileHover={{ y: -5, scale: 1.05 }} className="flex-1 min-w-0 flex items-center gap-2 sm:gap-4 px-3 sm:px-6 py-2 bg-white backdrop-blur-xl border-2 border-black rounded-none shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] cursor-default">
-              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-none bg-black border-2 border-black flex items-center justify-center shadow-sm shrink-0">
-                <div className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-none bg-white animate-pulse"></div>
-              </div>
-              <div className="text-left min-w-0">
-                <p className="text-[8px] sm:text-[10px] font-black uppercase tracking-[0.12em] sm:tracking-widest text-black/60 leading-none mb-1">Project Type</p>
-                <p className="text-xs sm:text-sm font-black uppercase leading-none text-black">Open Source</p>
-              </div>
-            </motion.div>
           </div>
 
-          <motion.div variants={popIn} className="flex flex-col sm:flex-row items-center justify-center gap-6">
-            <a href="#report-guide" className="px-8 py-4 bg-black text-white text-sm font-black uppercase tracking-widest hover:bg-gray-800 transition-colors shadow-[8px_8px_0px_0px_rgba(200,200,200,1)] hover:shadow-[4px_4px_0px_0px_rgba(200,200,200,1)] hover:translate-x-[4px] hover:translate-y-[4px] duration-200">
-              Read The Guide
-            </a>
-            <a href="https://github.com/kunalverma2512/CodeLens/issues" target="_blank" rel="noopener noreferrer" className="px-8 py-4 bg-white border-4 border-black text-black text-sm font-black uppercase tracking-widest hover:bg-gray-100 transition-colors flex items-center gap-3 group shadow-[8px_8px_0px_0px_rgba(0,0,0,0.1)] hover:shadow-[4px_4px_0px_0px_rgba(0,0,0,0.1)] hover:translate-x-[4px] hover:translate-y-[4px] duration-200">
-              <Bug className="w-5 h-5 group-hover:-rotate-12 transition-transform text-black" /> View Issues Page
-            </a>
-          </motion.div>
-          </div>
-          </div>
-        </motion.div>
-      </section>
-
-
-      {/* ───── What Can Be Reported (Rich Grid) ───── */}
-      <section className="relative py-32 px-6 sm:px-8 lg:px-12 max-w-[1400px] mx-auto bg-white">
-        <motion.div 
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.2 }}
-          variants={staggerContainer}
-          className="flex flex-col md:flex-row justify-between items-start md:items-end mb-20 gap-8"
-        >
-          <div className="max-w-2xl">
-            <motion.h2 variants={slideRight} className="text-5xl md:text-6xl font-black tracking-tighter uppercase leading-none mb-6">
-              What we track
-            </motion.h2>
-            <motion.p variants={slideRight} className="text-base font-bold tracking-widest text-gray-500 uppercase leading-relaxed">
-              Not all issues are created equal. We categorize feedback into distinct pipelines to ensure swift resolution by the right maintainers.
-            </motion.p>
-          </div>
-          <motion.div variants={popIn} className="w-24 h-2 bg-black flex-shrink-0"></motion.div>
-        </motion.div>
-
-        <motion.div 
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.1 }}
-          variants={staggerContainer}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"
-        >
-          {[
-            { icon: <MonitorSmartphone />, title: "Interface", desc: "Layout breaks, responsive issues, or typography errors on any device.", color: "bg-white" },
-            { icon: <Zap />, title: "Performance", desc: "Slow load times, rendering lag, or memory leaks impacting usability.", color: "bg-white" },
-            { icon: <Terminal />, title: "Functionality", desc: "Broken buttons, form submission failures, or routing 404s.", color: "bg-white" },
-            { icon: <Server />, title: "Backend API", desc: "Syncing issues with GitHub/Codeforces, timeouts, or data mismatches.", color: "bg-white" },
-          ].map((feature, idx) => (
-            <motion.div 
-              key={idx}
-              variants={popIn}
-              whileHover={{ y: -10, scale: 1.02 }}
-              className="group relative bg-gray-50 border-4 border-black p-8 transition-all duration-300 flex flex-col h-full overflow-hidden"
-            >
-              {/* Animated background on hover */}
-              <div className="absolute inset-0 bg-black translate-y-full group-hover:translate-y-0 transition-transform duration-500 ease-out z-0"></div>
-              
-              <div className={`relative z-10 w-16 h-16 rounded-none border-4 border-black flex items-center justify-center mb-8 ${feature.color} text-black group-hover:bg-white group-hover:-rotate-6 transition-all duration-300 shadow-[6px_6px_0px_0px_rgba(0,0,0,1)]`}>
-                <div className="w-8 h-8">{feature.icon}</div>
+          {/* Flush 3-Cell Horizontal Spec Strip */}
+          <div className="border border-stone-200/90 bg-white grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-stone-200/90">
+            <div className="p-5 sm:p-6 flex items-center gap-4">
+              <div className="h-10 w-10 rounded-none bg-[#F7F5F0] border border-stone-200 flex items-center justify-center shrink-0">
+                <Bug className="h-5 w-5 text-[#059669]" />
               </div>
-              <h3 className="relative z-10 text-2xl font-black uppercase tracking-widest mb-4 group-hover:text-white transition-colors duration-300">{feature.title}</h3>
-              <p className="relative z-10 text-sm font-bold tracking-widest text-gray-500 leading-relaxed uppercase mt-auto group-hover:text-gray-300 transition-colors duration-300">
-                {feature.desc}
-              </p>
-              
-              <div className="absolute top-0 right-0 w-8 h-8 border-l-4 border-b-4 border-black opacity-0 group-hover:border-white group-hover:opacity-100 transition-opacity z-10"></div>
-            </motion.div>
-          ))}
-        </motion.div>
-      </section>
-
-      {/* ───── How to Write a Good Bug Report (Split Layout) ───── */}
-      <section id="report-guide" className="relative bg-black text-white py-32 border-y-4 border-black overflow-hidden">
-        {/* Background typographic noise with parallax */}
-        <motion.div style={{ y: bgY }} className="absolute inset-0 opacity-[0.03] text-[12vw] font-black leading-none break-words overflow-hidden select-none pointer-events-none w-[150%] -left-[25%] top-[-20%]">
-          BUG REPORT FIX DEBUG ERROR TRACE EXCEPTION FAIL LOG PATCH ISSUE BUG REPORT FIX DEBUG ERROR
-        </motion.div>
-        
-        <div className="max-w-[1400px] mx-auto px-6 sm:px-8 lg:px-12 relative z-10">
-          <div className="flex flex-col lg:flex-row gap-20 items-center">
-            
-            <motion.div 
-              className="flex-1 w-full"
-              initial="hidden"
-              whileInView="visible"
-              viewport={{ once: true, amount: 0.2 }}
-              variants={staggerContainer}
-            >
-              <motion.div variants={slideRight} className="inline-block px-4 py-1 border-2 border-white/20 text-xs font-black uppercase tracking-widest mb-8">
-                The Gold Standard
-              </motion.div>
-              <motion.h2 variants={slideRight} className="text-5xl lg:text-7xl font-black tracking-tighter uppercase mb-8 leading-[0.9]">
-                Anatomy of a <br /> Perfect Report
-              </motion.h2>
-
-              <div className="space-y-12 mt-16">
-                {[
-                  { step: "01", title: "Reproducible Steps", desc: "List the exact sequence of actions that triggered the bug. If we can't reproduce it, we can't fix it." },
-                  { step: "02", title: "Expected Context", desc: "Explain what you thought should happen versus what actually broke." },
-                  { step: "03", title: "Environment Data", desc: "Include your browser version, OS, and device. Bugs often hide in specific environments." }
-                ].map((item, idx) => (
-                  <motion.div key={idx} variants={popIn} className="flex gap-8 group">
-                    <div className="text-4xl font-black text-white/20 group-hover:text-blue-400 group-hover:-translate-y-2 transition-all duration-300">
-                      {item.step}
-                    </div>
-                    <div>
-                      <h4 className="text-xl font-black uppercase tracking-widest mb-3 group-hover:text-blue-400 transition-colors duration-300">{item.title}</h4>
-                      <p className="text-sm font-bold tracking-widest text-gray-400 uppercase leading-relaxed max-w-md">
-                        {item.desc}
-                      </p>
-                    </div>
-                  </motion.div>
-                ))}
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6E7685]">
+                  Issue Tracker
+                </p>
+                <p className="font-display text-base font-bold text-[#111317]">
+                  GitHub Issues
+                </p>
               </div>
-            </motion.div>
+            </div>
 
-            {/* Interactive Preview Card */}
-            <motion.div 
-              className="flex-1 w-full max-w-xl"
-              initial={{ opacity: 0, x: 100, rotate: 5 }}
-              whileInView={{ opacity: 1, x: 0, rotate: 0 }}
-              viewport={{ once: true, amount: 0.3 }}
-              transition={{ duration: 0.8, ease: "easeOut" }}
-            >
-              <div className="bg-white text-black border-4 border-white p-8 shadow-[20px_20px_0px_0px_rgba(59,130,246,0.6)] hover:shadow-[10px_10px_0px_0px_rgba(59,130,246,0.8)] hover:translate-x-2 hover:translate-y-2 transition-all duration-300">
-                <div className="flex items-center gap-3 mb-8 border-b-4 border-black pb-4">
-                  <FileText className="w-6 h-6" />
-                  <span className="text-sm font-black tracking-widest uppercase">Issue Template.md</span>
-                  <div className="ml-auto flex gap-2">
-                    <div className="w-3 h-3 rounded-full bg-red-500 border border-black"></div>
-                    <div className="w-3 h-3 rounded-full bg-yellow-500 border border-black"></div>
-                    <div className="w-3 h-3 rounded-full bg-green-500 border border-black"></div>
-                  </div>
-                </div>
-                
-                <div className="space-y-6">
-                  <div>
-                    <div className="text-xs font-black uppercase tracking-widest text-blue-600 mb-2">## Description</div>
-                    <div className="h-4 bg-gray-200 w-full mb-2 overflow-hidden relative">
-                      <motion.div animate={{ x: ["-100%", "200%"] }} transition={{ duration: 1.5, repeat: Infinity, ease: "linear" }} className="absolute inset-0 bg-gradient-to-r from-transparent via-white/60 to-transparent"></motion.div>
-                    </div>
-                    <div className="h-4 bg-gray-200 w-3/4"></div>
-                  </div>
-                  <div>
-                    <div className="text-xs font-black uppercase tracking-widest text-blue-600 mb-2">## Steps to Reproduce</div>
-                    <div className="flex items-center gap-2 mb-2"><div className="w-2 h-2 bg-black"></div><div className="h-3 bg-gray-200 w-1/2"></div></div>
-                    <div className="flex items-center gap-2 mb-2"><div className="w-2 h-2 bg-black"></div><div className="h-3 bg-gray-200 w-2/3"></div></div>
-                    <div className="flex items-center gap-2"><div className="w-2 h-2 bg-black"></div><div className="h-3 bg-gray-200 w-1/3"></div></div>
-                  </div>
-                  <div className="pt-4 border-t-2 border-black/10 flex justify-end mt-8">
-                    <motion.div 
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      className="px-6 py-3 bg-blue-600 text-white text-xs font-black uppercase tracking-widest shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] border-2 border-black cursor-pointer"
-                    >
-                      Submit issue
-                    </motion.div>
-                  </div>
-                </div>
+            <div className="p-5 sm:p-6 flex items-center gap-4">
+              <div className="h-10 w-10 rounded-none bg-[#F7F5F0] border border-stone-200 flex items-center justify-center shrink-0">
+                <FileText className="h-5 w-5 text-[#111317]" />
               </div>
-            </motion.div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6E7685]">
+                  Triage Workflow
+                </p>
+                <p className="font-display text-base font-bold text-[#111317]">
+                  Public &amp; Community-Led
+                </p>
+              </div>
+            </div>
+
+            <div className="p-5 sm:p-6 flex items-center gap-4">
+              <div className="h-10 w-10 rounded-none bg-[#F7F5F0] border border-stone-200 flex items-center justify-center shrink-0">
+                <GitBranch className="h-5 w-5 text-[#2563EB]" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6E7685]">
+                  Repository
+                </p>
+                <p className="font-mono text-sm font-semibold text-[#111317] truncate">
+                  kunalverma2512/CodeLens
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ───── Giant CTA Section ───── */}
-      <section className="relative px-6 sm:px-8 lg:px-12 py-40 bg-white overflow-hidden">
-        {/* Large decorative floating elements */}
-        <motion.div 
-          animate={{ y: [-20, 20, -20], rotate: [0, 15, 0] }} 
-          transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
-          className="absolute top-20 left-20"
-        >
-          <Code className="w-40 h-40 text-black/5" />
-        </motion.div>
-        
-        <motion.div 
-          animate={{ y: [20, -20, 20], rotate: [0, -15, 0] }} 
-          transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-          className="absolute bottom-20 right-20"
-        >
-          <Bug className="w-56 h-56 text-black/5" />
-        </motion.div>
+      {/* What we track — Sharp Ruled Master-Detail Selector Rail */}
+      <section className="px-6 sm:px-10 lg:px-16 py-16 sm:py-24">
+        <div className="max-w-6xl mx-auto">
+          <div className="max-w-2xl mb-10">
+            <SectionEyebrow dotColor="#2563EB" className="mb-3">
+              Categories
+            </SectionEyebrow>
+            <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#111317] mb-3">
+              What we track
+            </h2>
+            <p className="text-base text-[#525866] leading-relaxed">
+              Select an area below to highlight it and pre-populate the report
+              builder so contributors can isolate the fix faster.
+            </p>
+          </div>
 
-        <motion.div
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.4 }}
-          variants={staggerContainer}
-          className="max-w-4xl mx-auto flex flex-col items-center text-center relative z-10"
-        >
-          {/* Enhanced Checkbox background */}
-          <motion.div variants={popIn} className="relative mb-12 group">
-            {/* Multi-layered staggered shapes */}
-            <div className="absolute inset-0 bg-black  rounded-[30%] rotate-[15deg] group-hover:rotate-[45deg] group-hover:scale-110 transition-transform duration-500 shadow-xl"></div>
-            <div className="absolute inset-0 bg-zinc-400 rounded-[30%] -rotate-[15deg] group-hover:-rotate-[45deg] group-hover:scale-110 transition-transform duration-500 shadow-xl mix-blend-multiply"></div>
-            
-            <div className="relative w-28 h-28 bg-white border-4 border-black shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] rounded-full flex items-center justify-center z-10 group-hover:-translate-y-2 group-hover:shadow-[12px_12px_0px_0px_rgba(0,0,0,1)] transition-all duration-300">
-              <CheckCircle className="w-14 h-14 text-black" />
-            </div>
-          </motion.div>
-          
-          <motion.h2 variants={popIn} className="text-5xl md:text-7xl font-black tracking-tighter uppercase mb-8 leading-[0.9]">
-            Ready to squash <br /> some bugs?
-          </motion.h2>
-          
-          <motion.p variants={popIn} className="text-lg font-bold tracking-widest text-black/60 uppercase leading-relaxed mb-12 max-w-2xl mx-auto">
-            Your contributions keep the CodeLens engine running smoothly for thousands of developers. Head to our GitHub repository and open an issue today.
-          </motion.p>
-          
-          <motion.div variants={popIn}>
-            <a 
-              href="https://github.com/kunalverma2512/CodeLens/issues" 
-              target="_blank" 
-              rel="noopener noreferrer"
-              className="group relative inline-flex items-center gap-6 bg-black text-white px-10 py-6 text-lg font-black tracking-[0.2em] uppercase transition-all duration-300 hover:shadow-[16px_16px_0px_0px_rgba(0,0,0,0.4)] hover:-translate-y-2 hover:-translate-x-2"
-            >
-              <span className="relative z-10 group-hover:text-blue-300 transition-colors">View GitHub Issues</span>
-              <span className="relative z-10 w-12 h-12 bg-white border-2 border-black text-black flex items-center justify-center group-hover:bg-blue-500 group-hover:border-blue-500 group-hover:text-white transition-colors duration-300 shadow-[4px_4px_0px_0px_rgba(255,255,255,0.3)]">
-                <ArrowRight className="w-6 h-6 group-hover:rotate-[-45deg] transition-transform duration-300" />
-              </span>
-            </a>
-          </motion.div>
-        </motion.div>
+          <div
+            role="group"
+            aria-label="Issue tracking categories"
+            className="border border-stone-200/90 bg-white divide-y divide-stone-200/90"
+          >
+            {CATEGORIES.map((item) => {
+              const Icon = item.icon;
+              const isSelected = category === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setCategory(item.id);
+                    document.getElementById("report-builder")?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  className={`group relative w-full text-left px-5 sm:px-7 py-5 sm:py-6 flex flex-col md:flex-row md:items-center gap-4 md:gap-6 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F15A29] ${
+                    isSelected
+                      ? "bg-[#F7F5F0]/80"
+                      : "bg-white hover:bg-[#F7F5F0]/50"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`absolute left-0 top-0 bottom-0 w-[3px] transition-colors ${
+                      isSelected ? "bg-[#F15A29]" : "bg-transparent group-hover:bg-stone-300"
+                    }`}
+                  />
+
+                  <div className="flex items-center gap-4 md:w-64 shrink-0">
+                    <span
+                      className={`font-mono text-xs font-semibold tabular-nums transition-colors ${
+                        isSelected ? "text-[#F15A29]" : "text-[#6E7685]"
+                      }`}
+                    >
+                      {item.num}
+                    </span>
+                    <div
+                      className={`h-9 w-9 rounded-none border flex items-center justify-center shrink-0 transition-colors ${
+                        isSelected
+                          ? "bg-[#111317] text-white border-[#111317]"
+                          : "bg-[#F7F5F0] text-[#111317] border-stone-200/90 group-hover:border-stone-300"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" strokeWidth={1.9} />
+                    </div>
+                    <span className="font-display text-base sm:text-lg font-bold text-[#111317]">
+                      {item.title}
+                    </span>
+                  </div>
+
+                  <p className="text-sm text-[#525866] leading-relaxed flex-1 md:pr-4">
+                    {item.desc}
+                  </p>
+
+                  <div className="flex items-center justify-between md:justify-end gap-4 shrink-0">
+                    <Badge tone={item.tone}>{item.tag}</Badge>
+                    <span
+                      className={`inline-flex items-center gap-1 font-mono text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+                        isSelected
+                          ? "text-[#F15A29]"
+                          : "text-[#6E7685] group-hover:text-[#111317]"
+                      }`}
+                    >
+                      {isSelected ? "Selected" : "Select"}
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
+      {/* Interactive Bug Report Builder */}
+      <section
+        id="report-builder"
+        className="scroll-mt-20 px-6 sm:px-10 lg:px-16 py-16 sm:py-24 bg-[#111317] text-slate-50 border-y border-white/10"
+      >
+        <div className="max-w-6xl mx-auto grid lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+          {/* Left guidance */}
+          <div className="lg:col-span-5">
+            <SectionEyebrow dotColor="#F15A29" dark className="mb-3">
+              Interactive Builder
+            </SectionEyebrow>
+            <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white mb-6">
+              Draft a clean GitHub issue in seconds
+            </h2>
+
+            <div className="space-y-5 mb-8">
+              {STEPS.map((item) => (
+                <div key={item.step} className="flex gap-4">
+                  <span className="font-mono text-sm font-semibold text-[#F15A29] pt-0.5 shrink-0">
+                    {item.step}
+                  </span>
+                  <div>
+                    <h3 className="font-display text-base font-bold text-white mb-1">
+                      {item.title}
+                    </h3>
+                    <p className="text-sm text-slate-300 leading-relaxed">
+                      {item.desc}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Auto-detected client environment readout */}
+            <div className="rounded-none border border-white/10 bg-white/[0.04] p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400 mb-3">
+                Auto-Detected Environment
+              </p>
+              <dl className="grid grid-cols-1 gap-2 font-mono text-xs">
+                <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-2">
+                  <dt className="text-slate-400">Viewport</dt>
+                  <dd className="text-emerald-300 tabular-nums">{viewport}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-2">
+                  <dt className="text-slate-400">Browser</dt>
+                  <dd className="text-slate-100">{browser}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="text-slate-400">Route</dt>
+                  <dd className="text-slate-100 truncate">{location.pathname}</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
+          {/* Right builder card */}
+          <div className="lg:col-span-7">
+            <div className="rounded-none bg-white text-[#111317] border border-stone-200 p-6 sm:p-7 plate-shadow-lg space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <FileText className="h-4 w-4 text-[#2563EB]" />
+                  <span className="font-mono text-xs font-semibold text-[#111317]">
+                    bug_report.md
+                  </span>
+                </div>
+                <Badge tone="neutral" className="font-mono">
+                  live preview
+                </Badge>
+              </div>
+
+              {/* Category selector */}
+              <div>
+                <span className="block text-xs font-semibold text-[#525866] mb-2">
+                  Category
+                </span>
+                <div
+                  role="group"
+                  aria-label="Bug report category"
+                  className="flex flex-wrap gap-2"
+                >
+                  {CATEGORIES.map((item) => {
+                    const active = category === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setCategory(item.id)}
+                        aria-pressed={active}
+                        className={`rounded-none px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] ${
+                          active
+                            ? "bg-[#111317] text-white"
+                            : "bg-[#F7F5F0] text-[#525866] border border-[#E5E0D5] hover:border-stone-300 hover:text-[#111317]"
+                        }`}
+                      >
+                        {item.id}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Title */}
+              <div>
+                <label htmlFor="bug-title" className="block text-xs font-semibold text-[#525866] mb-1.5">
+                  Issue Title
+                </label>
+                <input
+                  id="bug-title"
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Rating chart clips horizontally on mobile viewport"
+                  className={inputClassName}
+                />
+              </div>
+
+              {/* Steps */}
+              <div>
+                <label htmlFor="bug-steps" className="block text-xs font-semibold text-[#525866] mb-1.5">
+                  Steps to Reproduce
+                </label>
+                <textarea
+                  id="bug-steps"
+                  rows={4}
+                  value={steps}
+                  onChange={(e) => setSteps(e.target.value)}
+                  className={`${inputClassName} font-mono text-xs resize-y`}
+                />
+              </div>
+
+              {/* Expected / Actual */}
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="bug-expected" className="block text-xs font-semibold text-[#525866] mb-1.5">
+                    Expected (optional)
+                  </label>
+                  <input
+                    id="bug-expected"
+                    type="text"
+                    value={expected}
+                    onChange={(e) => setExpected(e.target.value)}
+                    placeholder="What should happen?"
+                    className={inputClassName}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="bug-actual" className="block text-xs font-semibold text-[#525866] mb-1.5">
+                    Actual (optional)
+                  </label>
+                  <input
+                    id="bug-actual"
+                    type="text"
+                    value={actual}
+                    onChange={(e) => setActual(e.target.value)}
+                    placeholder="What happened instead?"
+                    className={inputClassName}
+                  />
+                </div>
+              </div>
+
+              {/* Live Markdown output */}
+              <div>
+                <p className="text-xs font-semibold text-[#525866] mb-1.5">
+                  Generated Markdown Preview
+                </p>
+                <pre className="rounded-none bg-[#F7F5F0] border border-[#E5E0D5] p-3.5 font-mono text-[11px] leading-relaxed text-[#111317] overflow-x-auto max-h-44 whitespace-pre-wrap">
+                  {`# ${issueTitle}\n\n${markdownReport}`}
+                </pre>
+              </div>
+
+              {/* Actions */}
+              <div className="pt-2 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
+                <Button
+                  type="button"
+                  onClick={handleCopy}
+                  variant="secondary"
+                  size="md"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-4 w-4 text-[#10B981]" />
+                      Copied Markdown
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" />
+                      Copy Markdown Report
+                    </>
+                  )}
+                </Button>
+
+                <Button
+                  as="a"
+                  href={githubIssueUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  variant="coral"
+                  size="md"
+                >
+                  Open Pre-Filled GitHub Issue
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Bottom CTA */}
+      <section className="px-6 sm:px-10 lg:px-16 py-16 sm:py-24">
+        <div className="max-w-3xl mx-auto text-center">
+          <SpotlightCard variant="paper" accent="emerald" className="p-7 sm:p-10">
+            <div className="mx-auto mb-5 h-14 w-14 rounded-none bg-white border border-[#E5E0D5] flex items-center justify-center shadow-xs">
+              <CheckCircle2 className="h-7 w-7 text-[#10B981]" />
+            </div>
+            <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#111317] mb-4">
+              Every clear report helps the community.
+            </h2>
+            <p className="text-base text-[#525866] leading-relaxed max-w-xl mx-auto mb-8">
+              Check if an issue is already tracked or jump straight into a pull
+              request — CodeLens is maintained transparently on GitHub.
+            </p>
+            <Button
+              as="a"
+              href="https://github.com/kunalverma2512/CodeLens/issues"
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="primary"
+              size="lg"
+            >
+              View GitHub Issues
+              <ArrowUpRight className="h-4 w-4" />
+            </Button>
+          </SpotlightCard>
+        </div>
+      </section>
     </div>
   );
-};
-
-export default BugReportsPage;
+}

@@ -1,45 +1,29 @@
-const Spinner = () => {
+const LoaderAlt = () => {
   return (
     <div
       role="status"
       aria-live="polite"
-      className="min-h-screen flex flex-col items-center justify-center bg-white"
+      className="min-h-[60vh] w-full flex flex-col items-center justify-center bg-white px-4"
     >
       <span className="sr-only">Loading, please wait...</span>
-      <img src="/logo.svg" alt="CodeLens" className="h-8 w-auto mb-8" />
-      <div className="grid grid-cols-2 gap-3">
-        {[...Array(4)].map((_, i) => (
-          <div
-            key={i}
-            className={`w-10 h-10 ${
-              i % 2 === 0 ? "bg-black" : "border-4 border-black"
-            } animate-grid`}
-            style={{ animationDelay: `${i * 0.15}s` }}
+      <div className="flex items-center gap-2 mb-4">
+        {[
+          "bg-[#111317]",
+          "bg-[#F15A29]",
+          "bg-[#2563EB]",
+        ].map((color, i) => (
+          <span
+            key={color}
+            className={`w-2.5 h-2.5 rounded-full ${color} animate-cl-pulse`}
+            style={{ animationDelay: `${i * 0.16}s` }}
           />
         ))}
       </div>
-
-      <style>
-        {`
-          @keyframes grid {
-            0%,100% {
-              transform: scale(1);
-              opacity: 1;
-            }
-
-            50% {
-              transform: scale(0.45);
-              opacity: 0.3;
-            }
-          }
-
-          .animate-grid {
-            animation: grid 1s ease-in-out infinite;
-          }
-        `}
-      </style>
+      <p className="text-xs font-medium tracking-wide text-[#6E7685]">
+        Preparing workspace...
+      </p>
     </div>
   );
 };
 
-export default Spinner;
+export default LoaderAlt;

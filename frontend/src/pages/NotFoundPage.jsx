@@ -1,94 +1,143 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Compass,
+  Cpu,
+  LayoutDashboard,
+  Terminal,
+  Trophy,
+} from "lucide-react";
+import { Button, Plate, SectionEyebrow } from "../components/ui/Primitives";
+import { NotFoundMapSpot } from "../components/illustrations/CodeLensArt";
+import TopoContourPlate from "../components/plates/TopoContourPlate";
+
+const RECOVERY_ROUTES = [
+  {
+    to: "/dashboard",
+    label: "Dashboard",
+    desc: "Unified activity & skill telemetry",
+    icon: LayoutDashboard,
+    accent: "coral",
+    iconClass: "text-[#F15A29]",
+  },
+  {
+    to: "/practice",
+    label: "Practice Forge",
+    desc: "Curated Codeforces problem drills",
+    icon: Terminal,
+    accent: "cobalt",
+    iconClass: "text-[#2563EB]",
+  },
+  {
+    to: "/algoverse",
+    label: "AlgoVerse",
+    desc: "Interactive algorithm catalog",
+    icon: Cpu,
+    accent: "amber",
+    iconClass: "text-[#D97706]",
+  },
+  {
+    to: "/contests/codeforces",
+    label: "Contests",
+    desc: "Upcoming rounds & reminders",
+    icon: Trophy,
+    accent: "emerald",
+    iconClass: "text-[#059669]",
+  },
+];
 
 export default function NotFoundPage() {
-  return (
-    <main
-      className="relative min-h-screen overflow-hidden border-t-4 border-black bg-white"
-      aria-label="404 Not Found Page"
-    >
-      {/* Background Grid */}
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          backgroundImage:
-            "repeating-linear-gradient(90deg, rgba(0,0,0,0.04) 0px, rgba(0,0,0,0.04) 1px, transparent 1px, transparent calc(100% / 12))",
-        }}
-      />
+  const location = useLocation();
+  const attemptedPath = `${location.pathname}${location.search || ""}`;
 
-      <div className="relative z-10 mx-auto flex flex-1 max-w-screen-2xl flex-col lg:flex-row">
-        {/* LEFT PANEL */}
-        <div className="relative flex-1 overflow-hidden border-b-4 border-black px-6 py-16 sm:px-10 lg:border-r-4 lg:border-b-0 lg:py-20">
-          {/* Ghost 404 */}
-          <p
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 flex select-none items-center justify-center text-[clamp(10rem,35vw,30rem)] font-black tracking-tighter text-black opacity-[0.06]"
-          >
-            404
+  return (
+    <TopoContourPlate
+      theme="paper-slate"
+      className="w-full min-h-[calc(100svh-var(--nav-height)-120px)] flex items-center justify-center px-6 py-16"
+    >
+      <div
+        className="w-full max-w-3xl mx-auto"
+        aria-label="404 Not Found Page"
+      >
+        <Plate variant="white" padding="lg" className="text-center">
+          <div className="flex justify-center mb-5">
+            <NotFoundMapSpot className="w-44 h-32 sm:w-52 sm:h-36" />
+          </div>
+
+          <SectionEyebrow dotColor="#F15A29" className="justify-center mb-3">
+            Error 404 · Route Unavailable
+          </SectionEyebrow>
+
+          <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#111317] mb-3">
+            Page{" "}
+            <span className="text-[#6E7685]">not found</span>
+          </h1>
+
+          <div className="inline-flex items-center max-w-full rounded-none border border-stone-200 bg-[#F7F5F0] px-3.5 py-2 mb-5">
+            <span className="font-mono text-xs text-[#525866] truncate">
+              Route not indexed:{" "}
+              <span className="font-semibold text-[#111317]">{attemptedPath}</span>
+            </span>
+          </div>
+
+          <p className="text-sm sm:text-base text-[#525866] leading-relaxed max-w-lg mx-auto mb-8">
+            This address does not match an active workspace route. Jump back to
+            a core section below or return to the homepage.
           </p>
 
-          <div className="relative z-10 flex h-full flex-col justify-between">
-            {/* Label */}
-            <div>
-              <p className="text-xs font-black uppercase tracking-[0.35em] text-black sm:text-sm">
-                Error / Route Unavailable
-              </p>
-            </div>
+          <nav
+            aria-label="404 page actions"
+            className="flex flex-wrap items-center justify-center gap-3 mb-9"
+          >
+            <Button as={Link} to="/" variant="primary" size="lg">
+              <ArrowLeft className="h-4 w-4" />
+              Go Home
+            </Button>
+            <Button as={Link} to="/explore" variant="secondary" size="lg">
+              <Compass className="h-4 w-4" />
+              Explore Platform
+            </Button>
+          </nav>
 
-            {/* Main Content */}
-            <div className="py-12 lg:py-0">
-              <h1 className="text-[clamp(5rem,12vw,12rem)] font-black uppercase leading-[0.85] tracking-tighter text-black">
-                404
-              </h1>
-
-              <div className="mt-8 h-[6px] w-32 bg-black" />
-
-              <h2 className="mt-10 text-[clamp(3rem,7vw,6rem)] font-black uppercase leading-[0.9] tracking-tighter text-black">
-                Page
-                <br />
-                Not Found.
-              </h2>
-            </div>
-
-            {/* Description */}
-            <div className="max-w-xl">
-              <p className="text-lg font-medium leading-relaxed text-black md:text-xl">
-                The page you're looking for doesn't exist, may have been moved,
-                or is temporarily unavailable.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* RIGHT PANEL */}
-        <div className="flex flex-1 items-center px-6 py-16 sm:px-10 md:px-16 lg:px-20 lg:py-20">
-          <div className="max-w-xl">
-            <p className="text-2xl font-medium leading-relaxed text-black md:text-3xl">
-              Double-check the URL or continue exploring the platform using one
-              of the options below.
+          <div className="border-t border-stone-200/90 pt-7 text-left">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6E7685] mb-3 text-center">
+              Quick Recovery Routes
             </p>
-
-            {/* Actions */}
-            <nav
-              aria-label="404 page actions"
-              className="mt-12 flex flex-wrap gap-5"
-            >
-              <Link
-                to="/"
-                className="inline-flex transform-gpu items-center justify-center border-4 border-black bg-black px-10 py-5 text-sm font-black uppercase tracking-[0.2em] text-white transition-all duration-200 hover:-translate-y-1 hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
-              >
-                Go Home
-              </Link>
-
-              <Link
-                to="/explore"
-                className="inline-flex transform-gpu items-center justify-center border-4 border-black bg-white px-10 py-5 text-sm font-black uppercase tracking-[0.2em] text-black transition-all duration-200 hover:-translate-y-1 hover:bg-black hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
-              >
-                Explore
-              </Link>
-            </nav>
+            {/* 4-Row Ruled Command Index */}
+            <div className="border-y border-stone-200/90 divide-y divide-stone-200/90">
+              {RECOVERY_ROUTES.map((route, idx) => {
+                const Icon = route.icon;
+                return (
+                  <Link
+                    key={route.to}
+                    to={route.to}
+                    className="group flex items-center justify-between gap-4 px-3 sm:px-4 py-3.5 transition-colors hover:bg-[#F7F5F0]/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F15A29]"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="font-mono text-xs font-semibold text-[#6E7685] tabular-nums w-6 shrink-0">
+                        {String(idx + 1).padStart(2, "0")}
+                      </span>
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none border border-stone-200 bg-[#F7F5F0]">
+                        <Icon className={`h-4 w-4 ${route.iconClass}`} />
+                      </span>
+                      <div className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-3">
+                        <span className="font-display text-sm font-bold text-[#111317] truncate">
+                          {route.label}
+                        </span>
+                        <span className="text-xs text-[#525866] truncate">
+                          {route.desc}
+                        </span>
+                      </div>
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-[#6E7685] group-hover:text-[#F15A29] group-hover:translate-x-0.5 shrink-0 transition-all" />
+                  </Link>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        </Plate>
       </div>
-    </main>
+    </TopoContourPlate>
   );
 }

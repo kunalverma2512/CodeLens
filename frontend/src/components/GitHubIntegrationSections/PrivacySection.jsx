@@ -1,79 +1,72 @@
-import { Lock, Eye, Trash2, Ban } from "lucide-react";
+import { Lock, FileCode2, Unlink } from "lucide-react";
+import { SectionEyebrow } from "../ui/Primitives";
+
+const GUARANTEES = [
+  {
+    num: "01",
+    icon: Lock,
+    title: "Official GitHub OAuth",
+    detail:
+      "Credentials stay with GitHub. CodeLens only receives a scoped token for read:user and user:email — never your GitHub password.",
+  },
+  {
+    num: "02",
+    icon: FileCode2,
+    title: "No source code stored",
+    detail:
+      "We read repository metadata and byte counts only. Your actual source files, branches, and private repos are never accessed or persisted.",
+  },
+  {
+    num: "03",
+    icon: Unlink,
+    title: "Revoke anytime",
+    detail:
+      "Disconnect directly inside Account Center or revoke the OAuth app in GitHub Settings → Applications at any time.",
+  },
+];
 
 export default function PrivacySection() {
   return (
-    <section className="bg-black text-white border-b-[4px] border-white px-6 sm:px-12 lg:px-24 py-20">
-      <div className="max-w-6xl mx-auto w-full">
-        {/* Label */}
-        <span className="inline-block text-[10px] font-black tracking-widest border-2 border-white px-3 py-1 mb-8 uppercase">
-          Privacy & Transparency
-        </span>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 items-start">
-          {/* Left */}
-          <div>
-            <h2 className="text-4xl sm:text-5xl font-black uppercase tracking-tighter leading-none mb-6">
-              Your Data,<br />Your Control
-            </h2>
-            <p className="text-sm font-bold uppercase tracking-widest text-gray-400 leading-relaxed mb-6">
-              CodeLens connects to GitHub through GitHub's official OAuth flow.
-              You authenticate directly on GitHub's own login screen — your
-              password is never seen, requested, or stored by CodeLens.
-            </p>
-            <p className="text-sm font-bold uppercase tracking-widest text-gray-400 leading-relaxed mb-6">
-              You can revoke access at any time, either from your CodeLens
-              account settings or directly from your GitHub account's
-              authorized apps. Once revoked, CodeLens stops future syncing,
-              and cached GitHub data is deleted according to our
-              data-retention policy.
-            </p>
-            <p className="text-sm font-bold uppercase tracking-widest text-gray-400 leading-relaxed">
-              We do not sell your GitHub data. Any handling or
-              sharing of data is limited to what is described in
-              our Privacy Policy. CodeLens exists to help you grow
-              as a developer — not to profit from your personal
-              information.
-            </p>
-          </div>
-          {/* Right — key points */}
-          <div className="flex flex-col gap-4">
-            {[
-              {
-                icon: Lock,
-                title: "OAuth, Not Passwords",
-                desc: "CodeLens never asks for your GitHub password. You authenticate directly through GitHub's own secure OAuth screen.",
-              },
-              {
-                icon: Eye,
-                title: "Scoped Access Only",
-                desc: "We request only the permissions needed to read repository and contribution data for this integration.",
-              },
-              {
-                icon: Trash2,
-                title: "Delete Anytime",
-                desc: "Disconnect your account at any time, and CodeLens stops future syncing. Cached GitHub data is deleted according to our data-retention policy.",
-              },
-              {
-                icon: Ban,
-                title: "No Third-Party Sharing",
-                desc: "Your data is never sold, and is only shared as described in our Privacy Policy.",
-              },
-            ].map(({ icon: Icon, title, desc }) => (
+    <section className="bg-[#FAF9F6] border-b border-stone-200/80 px-6 sm:px-10 lg:px-12 py-16 sm:py-22">
+      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+        <div className="lg:col-span-5 lg:sticky lg:top-24">
+          <SectionEyebrow dotColor="#10B981" className="mb-3">
+            Security Posture
+          </SectionEyebrow>
+          <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#111317] leading-[1.1]">
+            Built for read-only peace of mind
+          </h2>
+          <p className="mt-4 text-sm sm:text-base text-[#525866] leading-relaxed max-w-md">
+            Your source code and private repositories remain untouched. CodeLens
+            requests strictly minimal OAuth identity scopes and public metadata.
+          </p>
+        </div>
+
+        <div className="lg:col-span-7 border-t border-b border-stone-200/90 bg-white divide-y divide-stone-200/90">
+          {GUARANTEES.map((item) => {
+            const Icon = item.icon;
+            return (
               <div
-                key={title}
-                className="border-[3px] border-gray-700 p-6 flex gap-4 items-start hover:border-white transition-colors"
+                key={item.title}
+                className="p-6 sm:p-7 flex items-start gap-4 sm:gap-5"
               >
-                <Icon size={24} strokeWidth={2} className="shrink-0 mt-1" />
-                <div>
-                  <h3 className="text-sm font-black uppercase tracking-widest mb-2">
-                    {title}
+                <span className="font-mono text-xs font-bold text-[#047857] tabular-nums pt-2 shrink-0 w-6">
+                  {item.num}
+                </span>
+                <div className="w-9 h-9 rounded-none bg-[#ECFDF5] border border-[#A7F3D0] flex items-center justify-center text-[#047857] shrink-0">
+                  <Icon size={18} strokeWidth={2} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-display text-base font-bold text-[#111317]">
+                    {item.title}
                   </h3>
-                  <p className="text-xs font-bold uppercase tracking-widest text-gray-400 leading-relaxed">
-                    {desc}
+                  <p className="mt-1.5 text-sm text-[#525866] leading-relaxed">
+                    {item.detail}
                   </p>
                 </div>
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
       </div>
     </section>

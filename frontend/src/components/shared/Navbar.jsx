@@ -1,765 +1,1280 @@
-import { useState, useRef, useEffect, useCallback } from "react";
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+// eslint-disable-next-line no-unused-vars -- used via <motion.*> JSX member syntax
+import { motion, AnimatePresence, useScroll, useSpring } from "framer-motion";
+import {
+  ChevronDown,
+  Menu,
+  X,
+  Code2,
+  GitBranch,
+  Terminal,
+  Trophy,
+  Cpu,
+  Sparkles,
+  BookOpen,
+  HelpCircle,
+  MessageSquare,
+  Bug,
+  Lightbulb,
+  Briefcase,
+  User,
+  LogOut,
+  ArrowRight,
+  Compass,
+  LayoutDashboard,
+} from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import ContestReminderBell from "../contests/ContestReminderBell";
+import { Badge } from "../ui/Primitives";
+import CodeLensLogo from "./CodeLensLogo";
 
-// ─── Mega Menu Data  ───────────────────────────────────────────────
-const MEGA_MENU_ITEMS = [
+// ─── Navigation Data ──────────────────────────────────────────────────────────
+
+const ANALYTICS_ITEMS = [
   {
-    label: "Practice CP",
-    desc: "Curated competitive programming problems by topic & difficulty",
-    icon: "⌥",
-    tag: "HOT",
-    to: "/practice",
+    to: "/codeforces",
+    label: "Codeforces Analytics",
+    desc: "Rating trajectory, skill decay, verdicts & live sync",
+    icon: Code2,
+    tint: "bg-[#EFF6FF] text-[#2563EB]",
+    badge: { text: "Live", tone: "cobalt" },
   },
   {
-    label: "AlgoVerse",
-    desc: "Master every algorithm with interactive visualizations & explanations",
-    icon: "◬",
-    tag: "NEW",
-    to: "/algoverse",
-  },
-  {
-    label: "Project Ideas",
-    desc: "AI-generated project concepts matched to your skill stack",
-    icon: "◈",
-    tag: null,
-    to: null,
-  },
-  {
-    label: "Interview Prep",
-    desc: "Structured DSA + system design roadmaps for top-tier placements",
-    icon: "⌬",
-    tag: null,
-    to: null,
-  },
-  {
-    label: "Contest Arsenal",
-    desc: "Premium solutions from Codeforces, CodeChef, LeetCode & AtCoder",
-    icon: "⚔",
-    tag: "PRO",
-    to: null,
-    submenu: [
-      {
-        label: "Codeforces",
-        desc: "Rated contest solutions with detailed explanations",
-        icon: "🔵",
-        to: "/contests/codeforces",
-      },
-      {
-        label: "CodeChef",
-        desc: "Long & short contest problem breakdowns",
-        icon: "🟤",
-        to: "/contests/codechef",
-      },
-      {
-        label: "LeetCode",
-        desc: "Weekly & biweekly contest editorial solutions",
-        icon: "🟡",
-        to: "/contests/leetcode",
-      },
-      {
-        label: "AtCoder",
-        desc: "ABC, ARC & AGC contest comprehensive guides",
-        icon: "⚫",
-        to: "/contests/atcoder",
-      },
-    ],
+    to: "/github-intelligence",
+    label: "GitHub Intelligence",
+    desc: "Commit cadence, repos, PR merge rate & language share",
+    icon: GitBranch,
+    tint: "bg-[#ECFDF5] text-[#059669]",
+    badge: { text: "Live", tone: "emerald" },
   },
 ];
 
-// ─── Tag Badge ─────────────────────────────────────────────────────────────────
-// Refined: thinner border, tighter tracking, color-coded per type
-const TAG_COLORS = {
-  HOT: "border-orange-400 text-orange-500",
-  NEW: "border-emerald-400 text-emerald-600",
-  PRO: "border-zinc-400 text-zinc-500",
-};
+const TOOLS_PRIMARY = [
+  {
+    to: "/practice",
+    label: "Practice Forge",
+    desc: "Curated Codeforces problems filtered by rating & tags",
+    icon: Terminal,
+    tint: "bg-[#FFF3EE] text-[#F15A29]",
+    badge: { text: "Hot", tone: "coral" },
+  },
+  {
+    to: "/algoverse",
+    label: "AlgoVerse",
+    desc: "Structured algorithm catalog with complexity snapshots",
+    icon: Cpu,
+    tint: "bg-[#FEF7E0] text-[#D97706]",
+    badge: { text: "New", tone: "amber" },
+  },
+  {
+    to: null,
+    label: "Project Ideas",
+    desc: "Tailored full-stack builds matched to your stack",
+    icon: Lightbulb,
+    tint: "bg-stone-100 text-stone-500",
+    badge: { text: "Soon", tone: "neutral" },
+  },
+  {
+    to: null,
+    label: "Interview Prep",
+    desc: "Topic drills mapped directly to your weak tags",
+    icon: Briefcase,
+    tint: "bg-stone-100 text-stone-500",
+    badge: { text: "Soon", tone: "neutral" },
+  },
+];
 
-function Tag({ label }) {
-  if (!label) return null;
+const CONTEST_PLATFORMS = [
+  { to: "/contests/codeforces", label: "Codeforces", dot: "bg-[#2563EB]", tag: "Live" },
+  { to: "/contests/leetcode", label: "LeetCode", dot: "bg-[#D97706]", tag: "Archive" },
+  { to: "/contests/atcoder", label: "AtCoder", dot: "bg-[#111317]", tag: "Archive" },
+  { to: "/contests/codechef", label: "CodeChef", dot: "bg-[#F15A29]", tag: "Archive" },
+];
+
+const RESOURCES_ITEMS = [
+  {
+    to: "/about",
+    label: "About CodeLens",
+    desc: "Why we built a unified intelligence workspace",
+    icon: BookOpen,
+    tint: "bg-[#F7F5F0] text-[#111317]",
+  },
+  {
+    to: "/faq",
+    label: "FAQ",
+    desc: "Answers on sync, security, and open-source",
+    icon: HelpCircle,
+    tint: "bg-[#EEF2FF] text-[#4F46E5]",
+  },
+  {
+    to: "/contact",
+    label: "Contact",
+    desc: "Reach maintainers or join our Matrix & Discord",
+    icon: MessageSquare,
+    tint: "bg-[#ECFDF5] text-[#059669]",
+  },
+  {
+    to: "/bug-reports",
+    label: "Bug Reports",
+    desc: "Report issues clearly and help improve CodeLens",
+    icon: Bug,
+    tint: "bg-[#FFF3EE] text-[#F15A29]",
+  },
+];
+
+// ─── Desktop Mega Menu Contents ───────────────────────────────────────────────
+
+function AnalyticsMenuContent({ onClose, dark }) {
   return (
-    <span
-      className={`text-[9px] font-bold tracking-[0.12em] uppercase border px-1.5 py-px leading-tight rounded-[2px] ${
-        TAG_COLORS[label] ?? "border-zinc-400 text-zinc-500"
-      }`}
-    >
-      {label}
-    </span>
+    <div className="w-[460px] p-4 rounded-none">
+      <p className={`px-3 pb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${dark ? "text-slate-400" : "text-[#6E7685]"}`}>
+        Connected Telemetry
+      </p>
+      <div className="grid gap-1.5">
+        {ANALYTICS_ITEMS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              onClick={onClose}
+              className={`group flex items-start gap-3.5 rounded-none p-3 transition-colors ${
+                dark ? "hover:bg-white/5" : "hover:bg-[#F7F5F0]"
+              }`}
+            >
+              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-none ${item.tint}`}>
+                <Icon size={18} strokeWidth={2} />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="flex items-center gap-2">
+                  <span className={`text-sm font-semibold ${dark ? "text-white" : "text-[#111317]"}`}>
+                    {item.label}
+                  </span>
+                  {item.badge && <Badge tone={item.badge.tone}>{item.badge.text}</Badge>}
+                </span>
+                <span className={`block text-xs mt-0.5 leading-relaxed ${dark ? "text-slate-400" : "text-[#525866]"}`}>
+                  {item.desc}
+                </span>
+              </span>
+              <ArrowRight
+                size={15}
+                className={`mt-1 shrink-0 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all ${dark ? "text-slate-300" : "text-[#111317]"}`}
+              />
+            </Link>
+          );
+        })}
+      </div>
+      <div className={`mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-2 px-3 ${dark ? "border-white/10" : "border-stone-200/80"}`}>
+        <div className="flex items-center gap-3 text-xs">
+          <Link
+            to="/codeforces-integration"
+            onClick={onClose}
+            className={`font-medium transition-colors ${
+              dark ? "text-slate-300 hover:text-white" : "text-[#525866] hover:text-[#111317]"
+            }`}
+          >
+            CF Setup
+          </Link>
+          <span className={dark ? "text-white/20" : "text-stone-300"} aria-hidden="true">·</span>
+          <Link
+            to="/github-integration"
+            onClick={onClose}
+            className={`font-medium transition-colors ${
+              dark ? "text-slate-300 hover:text-white" : "text-[#525866] hover:text-[#111317]"
+            }`}
+          >
+            GitHub OAuth
+          </Link>
+        </div>
+        <Link
+          to="/account-center"
+          onClick={onClose}
+          className={`inline-flex items-center gap-1 text-xs font-semibold transition-colors ${
+            dark ? "text-[#FF845C] hover:text-white" : "text-[#F15A29] hover:text-[#111317]"
+          }`}
+        >
+          Account Center
+          <ArrowRight size={12} />
+        </Link>
+      </div>
+    </div>
   );
 }
 
-// ─── Chevron Icon ──────────────────────────────────────────────────────────────
-function Chevron({ open, className = "" }) {
+function ToolsMenuContent({ onClose, dark }) {
   return (
-    <svg
-      viewBox="0 0 12 12"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      className={`w-3 h-3 transition-transform duration-200 ${open ? "rotate-180" : ""} ${className}`}
-    >
-      <path d="M2 4l4 4 4-4" />
-    </svg>
-  );
-}
-
-// ─── Desktop Mega Menu Panel ───────────────────────────────────────────────────
-function MegaMenuPanel({ megaRef, onMouseEnter, onMouseLeave, onClose, megaTriggerRef, firstMenuItemRef, }) {
-  return (
-    <div
-      id="tools-mega-menu"
-      role="region"
-      aria-label="Tools menu"
-      ref={megaRef}
-      tabIndex={-1}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          onClose();
-          setTimeout(() => {
-            megaTriggerRef.current?.focus();
-          }, 0);
-        }
-      }}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      className="absolute top-full left-1/2 mt-4 w-[620px] bg-white border border-zinc-200 shadow-2xl shadow-black/8 z-50 rounded-sm"
-      style={{ transform: "translateX(-50%)" }}
-    >
-      {/* Single thin top accent — replaces aggressive border-4 */}
-      <div className="h-0.5 w-full bg-black rounded-t-sm" />
-
-      <div className="p-5">
-        {/* Section label */}
-        <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400 mb-4 pb-3 border-b border-zinc-100">
-          AI-Powered Tools — GSSoC '26
+    <div className="w-[620px] grid grid-cols-[1.25fr_0.95fr] rounded-none">
+      <div className="p-4">
+        <p className={`px-3 pb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${dark ? "text-slate-400" : "text-[#6E7685]"}`}>
+          Practice &amp; Growth
         </p>
-
-        {/* Item grid — gap-px with bg-zinc-100 creates razor-thin dividers */}
-        <div className="grid grid-cols-2 gap-px bg-zinc-100 rounded-[2px] overflow-hidden">
-          {MEGA_MENU_ITEMS.map((item) => {
-            const hasSubmenu = item.submenu && item.submenu.length > 0;
-
-            // ── Contest Arsenal: full-width with nested submenu ────────────
-            if (hasSubmenu) {
+        <div className="grid gap-1">
+          {TOOLS_PRIMARY.map((item) => {
+            const Icon = item.icon;
+            const inner = (
+              <>
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-none ${item.tint}`}>
+                  <Icon size={17} strokeWidth={2} />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="flex items-center gap-2">
+                    <span className={`text-sm font-semibold ${dark ? "text-white" : "text-[#111317]"}`}>
+                      {item.label}
+                    </span>
+                    <Badge tone={item.badge.tone}>{item.badge.text}</Badge>
+                  </span>
+                  <span className={`block text-xs mt-0.5 leading-snug ${dark ? "text-slate-400" : "text-[#525866]"}`}>
+                    {item.desc}
+                  </span>
+                </span>
+              </>
+            );
+            if (!item.to) {
               return (
-                <div key={item.label} className="col-span-2">
-                  {/* Parent header */}
-                  <div className="bg-zinc-900 text-white px-4 py-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm leading-none opacity-70">{item.icon}</span>
-                      <span className="text-xs font-bold uppercase tracking-[0.1em]">{item.label}</span>
-                      <Tag label={item.tag} />
-                    </div>
-                    <p className="text-[11px] text-zinc-400 mt-1 pl-5 leading-snug font-normal">
-                      {item.desc}
-                    </p>
-                  </div>
-                  {/* Submenu grid */}
-                  <div className="grid grid-cols-2 gap-px bg-zinc-100">
-                    {item.submenu.map((sub) => (
-                      <Link
-                        key={sub.label}
-                        to={sub.to}
-                        onClick={onClose}
-                        className="group bg-white px-4 py-3 hover:bg-zinc-900 hover:text-white transition-colors duration-150"
-                      >
-                        <div className="flex items-center gap-2 mb-0.5">
-                          <span className="text-sm leading-none">{sub.icon}</span>
-                          <span className="text-xs font-semibold uppercase tracking-[0.09em] group-hover:text-white">
-                            {sub.label}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-zinc-400 pl-5 leading-snug group-hover:text-zinc-300 font-normal">
-                          {sub.desc}
-                        </p>
-                      </Link>
-                    ))}
-                  </div>
+                <div
+                  key={item.label}
+                  className="flex items-start gap-3 rounded-none p-2.5 opacity-60 cursor-default"
+                >
+                  {inner}
                 </div>
               );
             }
-
-            // ── Standard grid item ─────────────────────────────────────────
-            const Wrapper = item.to ? Link : "div";
-            const wrapperProps = item.to ? { to: item.to, onClick: onClose } : {};
-
             return (
-              <Wrapper
-                ref={item.label === "Practice CP" ? firstMenuItemRef : null}
-                key={item.label}
-                {...wrapperProps}
-                className={`bg-white px-4 py-3 transition-colors duration-150 ${
-                  item.to
-                    ? "cursor-pointer hover:bg-zinc-900 hover:text-white group"
-                    : "cursor-default opacity-50"
+              <Link
+                key={item.to}
+                to={item.to}
+                onClick={onClose}
+                className={`flex items-start gap-3 rounded-none p-2.5 transition-colors ${
+                  dark ? "hover:bg-white/5" : "hover:bg-[#F7F5F0]"
                 }`}
               >
-                <div className="flex items-center gap-2 mb-0.5">
-                  <span className="text-sm leading-none opacity-70">{item.icon}</span>
-                  <span className="text-xs font-semibold uppercase tracking-[0.09em]">{item.label}</span>
-                  <Tag label={item.tag} />
-                </div>
-                <p className="text-[11px] text-zinc-400 pl-5 leading-snug group-hover:text-zinc-300 font-normal">
-                  {item.desc}
-                </p>
-              </Wrapper>
+                {inner}
+              </Link>
             );
           })}
         </div>
+      </div>
 
-        {/* Footer strip */}
-        <div className="mt-4 pt-3 border-t border-zinc-100 flex items-center justify-between">
-          <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-400">
-            More tools shipping soon
+      <div className={`p-4 border-l flex flex-col justify-between ${dark ? "bg-white/[0.03] border-white/10" : "bg-[#F7F5F0] border-[#E5E0D5]"}`}>
+        <div>
+          <p className={`px-2 pb-2 flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${dark ? "text-slate-400" : "text-[#6E7685]"}`}>
+            <Trophy size={12} />
+            Contest Arsenal
+          </p>
+          <div className="grid gap-1">
+            {CONTEST_PLATFORMS.map((p) => (
+              <Link
+                key={p.to}
+                to={p.to}
+                onClick={onClose}
+                className={`flex items-center justify-between rounded-none px-2.5 py-2 text-sm font-medium transition-colors ${
+                  dark
+                    ? "text-slate-200 hover:bg-white/10 hover:text-white"
+                    : "text-[#111317] hover:bg-white"
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <span className={`w-1.5 h-1.5 rounded-full ${p.dot}`} aria-hidden="true" />
+                  {p.label}
+                </span>
+                <span className={`font-mono text-[10px] font-semibold uppercase tracking-wider ${dark ? "text-slate-400" : "text-[#6E7685]"}`}>
+                  {p.tag}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        <Link
+          to="/contests/codeforces"
+          onClick={onClose}
+          className="mt-4 rounded-none bg-[#111317] text-white p-3.5 hover:bg-[#1E222B] transition-colors group border border-white/10"
+        >
+          <span className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.12em] font-semibold text-[#FF845C] mb-1">
+            Live Schedule
+            <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
           </span>
-          <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-zinc-700 underline underline-offset-2 hover:text-black cursor-pointer transition-colors">
-            View All →
+          <span className="block text-xs text-slate-300 leading-relaxed">
+            Set reminders for upcoming Codeforces rounds with browser alerts.
           </span>
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function ResourcesMenuContent({ onClose, dark }) {
+  return (
+    <div className="w-[480px] p-4 rounded-none">
+      <div className="grid grid-cols-2 gap-1.5">
+        {RESOURCES_ITEMS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              onClick={onClose}
+              className={`flex flex-col gap-2 rounded-none p-3 transition-colors ${
+                dark ? "hover:bg-white/5" : "hover:bg-[#F7F5F0]"
+              }`}
+            >
+              <span className={`flex h-9 w-9 items-center justify-center rounded-none ${item.tint}`}>
+                <Icon size={17} strokeWidth={2} />
+              </span>
+              <span>
+                <span className={`block text-sm font-semibold ${dark ? "text-white" : "text-[#111317]"}`}>
+                  {item.label}
+                </span>
+                <span className={`block text-xs mt-0.5 leading-snug ${dark ? "text-slate-400" : "text-[#525866]"}`}>
+                  {item.desc}
+                </span>
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+
+      <div className={`mt-3 pt-3 border-t flex items-center justify-between gap-3 px-2 ${dark ? "border-white/10" : "border-stone-200/80"}`}>
+        <span className={`font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${dark ? "text-slate-400" : "text-[#6E7685]"}`}>
+          Integrations
+        </span>
+        <div className="flex items-center gap-3 text-xs font-semibold">
+          <Link
+            to="/codeforces-integration"
+            onClick={onClose}
+            className={`inline-flex items-center gap-1 transition-colors ${
+              dark ? "text-slate-200 hover:text-white" : "text-[#111317] hover:text-[#2563EB]"
+            }`}
+          >
+            Codeforces
+            <ArrowRight size={11} />
+          </Link>
+          <span className={dark ? "text-white/20" : "text-stone-300"} aria-hidden="true">·</span>
+          <Link
+            to="/github-integration"
+            onClick={onClose}
+            className={`inline-flex items-center gap-1 transition-colors ${
+              dark ? "text-slate-200 hover:text-white" : "text-[#111317] hover:text-[#059669]"
+            }`}
+          >
+            GitHub
+            <ArrowRight size={11} />
+          </Link>
         </div>
       </div>
     </div>
   );
 }
 
-// ─── Main Navbar ───────────────────────────────────────────────────────────────
+// ─── Mobile Accordion Group ───────────────────────────────────────────────────
+
+function MobileAccordion({ title, isOpen, onToggle, dark, children }) {
+  return (
+    <div className={`border-b ${dark ? "border-white/10" : "border-stone-200/80"}`}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+        className={`w-full flex items-center justify-between py-3.5 text-[15px] font-semibold transition-colors ${
+          dark ? "text-white" : "text-[#111317]"
+        }`}
+      >
+        {title}
+        <ChevronDown
+          size={17}
+          className={`transition-transform duration-200 ${isOpen ? "rotate-180" : ""} ${
+            dark ? "text-slate-400" : "text-stone-500"
+          }`}
+        />
+      </button>
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <div className="pb-3.5 grid gap-1">{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ─── Main Navbar ──────────────────────────────────────────────────────────────
+
 export default function Navbar() {
-  const [isMenuOpen, setIsMenuOpen]           = useState(false);
-  const [megaOpen, setMegaOpen]               = useState(false);
-  const [mobileMegaOpen, setMobileMegaOpen]   = useState(false);
-  const [expandedSubmenu, setExpandedSubmenu] = useState(null);
-  const [scrolled, setScrolled]               = useState(false);
-
-  const megaRef          = useRef(null);
-  const firstMenuItemRef = useRef(null);
-  const megaTriggerRef   = useRef(null);
-  const hamburgerRef     = useRef(null);
-  const megaLeaveTimer   = useRef(null);
-
-  const { isAuthenticated, user, logout } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
+  const navigate = useNavigate();
+  const { isAuthenticated, user, logout } = useAuth();
+  const isApexWorkspace = location.pathname.startsWith("/apex-ai/workspace");
 
-  // ── Scroll elevation shadow ──────────────────────────────────────────────
+  const [activeMenu, setActiveMenu] = useState(null); // "analytics" | "tools" | "resources" | null
+  const [menuCenterX, setMenuCenterX] = useState(0);
+  const [containerWidth, setContainerWidth] = useState(1280);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileSection, setMobileSection] = useState("tools");
+  const [scrolled, setScrolled] = useState(() =>
+    typeof window !== "undefined" ? window.scrollY > 36 : false
+  );
+
+  const navContainerRef = useRef(null);
+  const triggerRefs = useRef({});
+  const accountRef = useRef(null);
+  const closeTimerRef = useRef(null);
+  const prevScrolledRef = useRef(scrolled);
+
+  const { scrollYProgress } = useScroll();
+  const smoothProgress = useSpring(scrollYProgress, {
+    stiffness: 320,
+    damping: 36,
+    restDelta: 0.001,
+  });
+
+  const displayName = user?.name || user?.email?.split("@")[0] || "Developer";
+  const firstName = displayName.split(/\s+/)[0];
+  const initial = displayName.charAt(0).toUpperCase();
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const measurePopoverPosition = useCallback((key) => {
+    const btn = triggerRefs.current[key];
+    const container = navContainerRef.current;
+    if (btn && container) {
+      const btnRect = btn.getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
+      setContainerWidth(containerRect.width || 1280);
+      setMenuCenterX(btnRect.left - containerRect.left + btnRect.width / 2);
+    }
+  }, []);
+
+  const openMenuFor = useCallback(
+    (key) => {
+      clearCloseTimer();
+      setAccountOpen(false);
+      measurePopoverPosition(key);
+      setActiveMenu(key);
+    },
+    [measurePopoverPosition]
+  );
+
+  const scheduleMenuClose = useCallback(() => {
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => setActiveMenu(null), 130);
+  }, []);
+
+  const closeAll = useCallback(() => {
+    clearCloseTimer();
+    setActiveMenu(null);
+    setAccountOpen(false);
+    setMobileOpen(false);
+  }, []);
+
+  // Cleanup timer on unmount
+  useEffect(() => () => clearCloseTimer(), []);
+
+  // 4-direction scroll compression threshold & close open mega-menu on crossing
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 4);
+    const onScroll = () => {
+      const next = window.scrollY > 36;
+      if (next !== prevScrolledRef.current) {
+        prevScrolledRef.current = next;
+        setScrolled(next);
+        setActiveMenu(null);
+      }
+    };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // ── Close mega on outside click ──────────────────────────────────────────
+  // Re-measure containerWidth & trigger alignment on window resize
   useEffect(() => {
-    const handler = (e) => {
-      if (
-        megaRef.current &&
-        !megaRef.current.contains(e.target) &&
-        megaTriggerRef.current &&
-        !megaTriggerRef.current.contains(e.target)
-      ) {
-        setMegaOpen(false);
+    const onResize = () => {
+      const container = navContainerRef.current;
+      if (container) {
+        const containerRect = container.getBoundingClientRect();
+        setContainerWidth(containerRect.width || 1280);
+        if (activeMenu) {
+          const btn = triggerRefs.current[activeMenu];
+          if (btn) {
+            const btnRect = btn.getBoundingClientRect();
+            setMenuCenterX(btnRect.left - containerRect.left + btnRect.width / 2);
+          }
+        }
       }
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
+    onResize();
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => window.removeEventListener("resize", onResize);
+  }, [activeMenu]);
 
-  // ── Close mobile menu on route change ───────────────────────────────────
+  // Close menus on route change (schedule async to avoid synchronous setState-in-effect lint)
   useEffect(() => {
-    setIsMenuOpen(false);
-    setMobileMegaOpen(false);
+    const id = setTimeout(() => {
+      setActiveMenu(null);
+      setAccountOpen(false);
+      setMobileOpen(false);
+    }, 0);
+    return () => clearTimeout(id);
   }, [location.pathname]);
 
-  // ── iOS-safe body scroll lock with scroll position restoration ───────────
+  // Global Escape handler + outside click for account menu
   useEffect(() => {
-    if (isMenuOpen) {
-      const scrollY = window.scrollY;
-      document.body.style.position = "fixed";
-      document.body.style.top = `-${scrollY}px`;
-      document.body.style.width = "100%";
-      return () => {
-        document.body.style.position = "";
-        document.body.style.top = "";
-        document.body.style.width = "";
-        window.scrollTo(0, scrollY);
-      };
-    }
-  }, [isMenuOpen]);
-
-  // ── Close menu on Escape key, restore focus to hamburger ────────────────
-  const toggleMenu = () => setIsMenuOpen((v) => !v);
-  const closeMenu  = useCallback(() => {
-    setIsMenuOpen(false);
-    setMobileMegaOpen(false);
-    setMegaOpen(false);
-  }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape" && isMenuOpen) {
-        closeMenu();
-        setTimeout(() => hamburgerRef.current?.focus(), 0);
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") closeAll();
+    };
+    const onPointerDown = (e) => {
+      if (accountRef.current && !accountRef.current.contains(e.target)) {
+        setAccountOpen(false);
+      }
+      if (navContainerRef.current && !navContainerRef.current.contains(e.target)) {
+        setActiveMenu(null);
       }
     };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isMenuOpen]);
-
-  useEffect(() => {
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
     return () => {
-      clearTimeout(megaLeaveTimer.current);
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
     };
-  }, []);
+  }, [closeAll]);
 
-  // ── Handlers ────────────────────────────────────────────────────────────
+  // Body scroll lock for mobile drawer
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [mobileOpen]);
+
   const handleLogout = async () => {
-    await logout(); // clears HttpOnly cookies server-side
+    closeAll();
+    await logout();
     navigate("/");
-    setIsMenuOpen(false);
   };
 
-  const handleMegaMouseEnter = () => {
-    clearTimeout(megaLeaveTimer.current);
-    setMegaOpen(true);
+  const isActive = (paths) =>
+    paths.some((p) => (p === "/" ? location.pathname === "/" : location.pathname.startsWith(p)));
 
-    setTimeout(() => {
-      firstMenuItemRef.current?.focus();
-    }, 0);
-  };
-
-  const handleMegaMouseLeave = () => {
-    megaLeaveTimer.current = setTimeout(() => setMegaOpen(false), 120);
-  };
-
-  // ── User helpers ─────────────────────────────────────────────────────────
-  const getUserDisplayName = () => {
-    if (!user) return "";
-    return user.name
-      ? user.name.toUpperCase()
-      : user.email
-      ? user.email.split("@")[0].toUpperCase()
-      : "";
-  };
-  const getUserInitial = () => {
-    if (!user) return "U";
-    if (user.name)  return user.name.charAt(0).toUpperCase();
-    if (user.email) return user.email.charAt(0).toUpperCase();
-    return "U";
-  };
-
-  const LogoutButton = ({ className = "" }) => (
-    <button
-      type="button"
-      onClick={handleLogout}
-      className={`px-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-zinc-400 hover:text-black transition-colors duration-150 ${className}`}
-    >
-      Logout
-    </button>
-  );
-
-  // ── Active link style ────────────────────────────────────────────────────
-  // font-semibold + thin underline instead of font-black + decoration-4
-  const isActive   = (path) => location.pathname === path;
-  const navLinkCls = (path) =>
-    `text-[13px] font-semibold uppercase tracking-[0.09em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 ${
-      isActive(path)
-        ? "text-black underline underline-offset-4 decoration-[1.5px] decoration-black"
-        : "text-zinc-500 hover:text-black"
+  const linkClass = (active) =>
+    `relative inline-flex items-center gap-1 rounded-none px-3 py-1.5 text-[13.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] ${
+      isApexWorkspace
+        ? active
+          ? "text-white"
+          : "text-slate-300 hover:text-white hover:bg-white/5"
+        : active
+          ? "text-[#111317]"
+          : "text-[#525866] hover:text-[#111317] hover:bg-stone-100/70"
     }`;
 
-  // ── Mobile link row style ────────────────────────────────────────────────
-  const mobileLinkCls =
-    "px-5 py-3.5 text-[13px] font-semibold uppercase tracking-[0.09em] text-zinc-600 border-b border-zinc-100 hover:bg-zinc-50 hover:text-black transition-colors duration-150 flex items-center justify-between";
+  const activePillKey = activeMenu
+    ? activeMenu
+    : isAuthenticated && isActive(["/dashboard"])
+      ? "dashboard"
+      : !isAuthenticated && isActive(["/explore"])
+        ? "explore"
+        : isAuthenticated && isActive(["/codeforces", "/github-intelligence", "/codeforces-integration", "/github-integration"])
+          ? "analytics"
+          : isActive(["/practice", "/algoverse", "/contests"])
+            ? "tools"
+            : !isAuthenticated && isActive(["/about", "/faq", "/contact", "/bug-reports"])
+              ? "resources"
+              : isActive(["/apex-ai"])
+                ? "apex"
+                : null;
+
+  const renderActivePill = (key, tone = "default") => {
+    if (activePillKey !== key) return null;
+    const pillClass =
+      tone === "apex"
+        ? isApexWorkspace
+          ? "bg-[#4F46E5]/25 border border-[#818CF8]/30"
+          : "bg-[#EEF2FF] border border-[#C7D2FE]"
+        : isApexWorkspace
+          ? "bg-white/10 border border-white/10"
+          : "bg-[#F7F5F0] border border-[#E5E0D5]";
+    return (
+      <motion.span
+        layoutId="nav-active-pill"
+        aria-hidden="true"
+        transition={{ type: "spring", stiffness: 460, damping: 36 }}
+        className={`absolute inset-0 rounded-none pointer-events-none ${pillClass}`}
+      />
+    );
+  };
+
+  const popoverHalfWidth = activeMenu === "tools" ? 310 : 240;
+  const clampedLeft = Math.max(
+    12,
+    Math.min(menuCenterX - popoverHalfWidth, containerWidth - popoverHalfWidth * 2 - 12)
+  );
+
+  // Inner architectural bar — zero compression on APEX workspace; 4-direction compression everywhere else
+  const innerBarClass = isApexWorkspace
+    ? "pointer-events-auto relative mx-auto flex w-full h-16 mt-0 items-center justify-between px-4 sm:px-6 lg:px-8 bg-[#0E1117]/95 border-b border-white/10"
+    : `pointer-events-auto relative flex items-center justify-between rounded-none transition-[max-width,width,height,margin,padding,background-color,box-shadow,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        scrolled
+          ? "mx-auto w-[calc(100%-1.5rem)] max-w-[980px] h-12 mt-2 px-3 sm:px-4 border border-[#111317]/15 bg-white/94 backdrop-blur-xl shadow-[0_12px_32px_-12px_rgba(17,19,23,0.16)]"
+          : "mx-auto w-full max-w-full h-16 mt-0 px-4 sm:px-6 lg:px-8 border border-transparent border-b-stone-200/80 bg-white/95 backdrop-blur-md"
+      }`;
 
   return (
-    <nav
-      className={`sticky top-0 z-50 w-full bg-white border-b border-zinc-200 transition-shadow duration-200 ${
-        scrolled ? "shadow-sm shadow-black/5" : ""
-      }`}
-    >
-      {/* ── Main Row ─────────────────────────────────────────────────────── */}
-      <div className="max-w-[1400px] mx-auto flex items-center justify-between px-4 sm:px-6 lg:px-8 h-14 gap-4">
-
-        {/* ── Wordmark ──────────────────────────────────────────────────── */}
-        <Link
-          to="/"
-          onClick={closeMenu}
-          className="hover:opacity-60 transition-opacity flex-shrink-0"
-        >
-          <img src="/favicon.svg" alt="CodeLens" className="h-8 w-auto sm:hidden" />
-          <img src="/logo.svg" alt="CodeLens" className="hidden h-8 w-auto sm:block" />
-        </Link>
-
-        {/* ── Desktop Centre Nav ────────────────────────────────────────── */}
-        <div className="hidden lg:flex items-center gap-7 xl:gap-8">
-          {isAuthenticated && (
-            <Link to="/dashboard" className={navLinkCls("/dashboard")}>
-              Dashboard
-            </Link>
-          )}
-
-          <Link to="/explore" className={navLinkCls("/explore")}>
-            Explore
-          </Link>
-          <Link to="/faq" className={navLinkCls("/faq")}>
-            FAQ
-          </Link>
-          
-          <Link to="/about" className={navLinkCls("/about")}>
-            About
-          </Link>
-
-          {isAuthenticated && (
-            <Link to="/codeforces" className={navLinkCls("/codeforces")}>
-              Codeforces
-            </Link>
-          )}
-
-          {isAuthenticated && (
-            <Link to="/account-center" className={navLinkCls("/account-center")}>
-              Account
-            </Link>
-          )}
-
-          {/* ── Tools Mega Menu Trigger ───────────────────────────────── */}
-          <div
-            className="relative"
-            onMouseEnter={handleMegaMouseEnter}
-            onMouseLeave={handleMegaMouseLeave}
-          >
-            <button
-              ref={megaTriggerRef}
-              className={`flex items-center gap-1 text-[13px] font-semibold uppercase tracking-[0.09em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 ${
-                megaOpen ? "text-black" : "text-zinc-500 hover:text-black"
-              }`}
-              aria-haspopup="true"
-              aria-expanded={megaOpen}
-              aria-controls="tools-mega-menu"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  setMegaOpen((v) => !v);
-                  
-                  setTimeout(() => {
-                    firstMenuItemRef.current?.focus();
-                  }, 0);
-                }
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  setMegaOpen(false);
-                  setTimeout(() => {
-                    megaTriggerRef.current?.focus();
-                  }, 0);
-                }
-              }}
-            >
-              <span
-                className={
-                  megaOpen
-                    ? "underline underline-offset-4 decoration-[1.5px] decoration-black"
-                    : ""
-                }
-              >
-                Tools
-              </span>
-              <Chevron open={megaOpen} className="text-zinc-400" />
-            </button>
-
-            {megaOpen && (
-              <MegaMenuPanel
-                megaRef={megaRef}
-                megaTriggerRef={megaTriggerRef}
-                firstMenuItemRef={firstMenuItemRef}
-                onMouseEnter={handleMegaMouseEnter}
-                onMouseLeave={handleMegaMouseLeave}
-                onClose={closeMenu}
-              />
-            )}
-          </div>
-           <Link to="/contact" className={navLinkCls("/contact")}>
-            Contact Us
-          </Link>
-        </div>
-
-        {/* ── Desktop Right Controls ────────────────────────────────────── */}
-        <div className="hidden lg:flex items-center gap-2.5 xl:gap-3 flex-shrink-0">
-
-          {/* APEX — sole primary CTA, inverted solid button */}
-          <Link
-            to="/apex-ai"
-            title="APEX — Advanced Performance Excellence eXecutive. Your AI-powered growth strategist."
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-black text-white text-[12px] font-bold uppercase tracking-[0.1em] hover:bg-zinc-800 transition-colors duration-150 rounded-[2px]"
-          >
-            <span className="text-[10px] leading-none opacity-70">◆</span>
-            APEX
-          </Link>
-
-          {!isAuthenticated ? (
-            <>
-              {/* Login — text-only, minimal weight */}
-              <Link
-                to="/login"
-                className="px-2 text-[13px] font-semibold uppercase tracking-[0.09em] text-zinc-500 hover:text-black transition-colors duration-150"
-              >
-                Login
-              </Link>
-
-              {/* Sign Up — outlined, secondary CTA */}
-              <Link
-                to="/signup"
-                className="px-4 py-2 text-[12px] font-bold uppercase tracking-[0.1em] text-black border border-zinc-800 hover:bg-black hover:text-white transition-colors duration-150 rounded-[2px]"
-              >
-                Sign Up
-              </Link>
-            </>
-          ) : (
-            <>
-
-              {/* Contest reminder bell — badge shows reminders due in <24h */}
-              <ContestReminderBell />
-              
-              {/* User identity chip */}
-              <div className="flex items-center gap-2 pl-3 border-l border-zinc-200">
-                <span className="w-7 h-7 flex items-center justify-center bg-black text-white font-bold text-xs rounded-[2px] flex-shrink-0">
-                  {getUserInitial()}
-                </span>
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-600 max-w-[90px] truncate">
-                  {getUserDisplayName()}
-                </span>
-              </div>
-
-              {/* GitHub Data — ghost/outline button */}
-              <Link
-                to="/github-intelligence"
-                className="px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-zinc-500 border border-zinc-200 hover:border-zinc-700 hover:text-black transition-colors duration-150 rounded-[2px]"
-              >
-                GitHub
-              </Link>
-
-              {/* Logout — lowest visual weight, plain text */}
-              <LogoutButton />
-            </>
-          )}
-        </div>
-
-        {/* ── Mobile Right: APEX + Hamburger ───────────────────────────── */}
-        <div className="lg:hidden flex items-center gap-2.5">
-          <Link
-            to="/apex-ai"
-            className="flex items-center gap-1 px-3 py-1.5 bg-black text-white text-[11px] font-bold uppercase tracking-[0.1em] hover:bg-zinc-800 transition-colors duration-150 rounded-[2px]"
-          >
-            <span className="text-[9px] opacity-70">◆</span>
-            APEX
-          </Link>
-
-          {/* Animated hamburger — thinner, softer border */}
-          <button
-            ref={hamburgerRef}
-            onClick={toggleMenu}
-            className="flex flex-col justify-center items-center w-9 h-9 gap-[5px] border border-zinc-200 hover:border-zinc-400 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 rounded-[2px]"
-            aria-label={isMenuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={isMenuOpen}
-          >
-            <span
-              className={`w-5 h-px bg-zinc-800 transition-all duration-200 origin-center ${
-                isMenuOpen ? "rotate-45 translate-y-[5px]" : ""
-              }`}
-            />
-            <span
-              className={`w-5 h-px bg-zinc-800 transition-opacity duration-200 ${
-                isMenuOpen ? "opacity-0" : ""
-              }`}
-            />
-            <span
-              className={`w-5 h-px bg-zinc-800 transition-all duration-200 origin-center ${
-                isMenuOpen ? "-rotate-45 -translate-y-[5px]" : ""
-              }`}
-            />
-          </button>
-        </div>
-      </div>
-
-      {/* ── Mobile Menu ──────────────────────────────────────────────────── */}
-      {isMenuOpen && (
+    <>
+      <header className="sticky top-0 z-50 h-16 w-full pointer-events-none">
         <div
-          className="lg:hidden w-full bg-white border-t border-zinc-100 flex flex-col min-h-0"
-          style={{ maxHeight: "calc(100svh - 3.5rem)", overflow: "hidden" }}
+          ref={navContainerRef}
+          className={innerBarClass}
         >
-          {/* Scrollable area */}
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          {/* Live Scroll-Progress Beam (disabled on APEX workspace) */}
+          {!isApexWorkspace && (
+            <motion.span
+              aria-hidden="true"
+              style={{ scaleX: smoothProgress }}
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] origin-left bg-[#F15A29]"
+            />
+          )}
 
-            {/* Nav links */}
-            {isAuthenticated && (
-              <Link to="/dashboard" onClick={closeMenu} className={mobileLinkCls}>
-                Dashboard <span className="text-zinc-300 text-sm">→</span>
+          {/* Left: Brand */}
+          <Link
+            to="/"
+            onClick={closeAll}
+            className="shrink-0 rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] focus-visible:ring-offset-2"
+            aria-label="CodeLens Home"
+          >
+            <CodeLensLogo dark={isApexWorkspace} size={scrolled && !isApexWorkspace ? "sm" : "md"} />
+          </Link>
+
+          {/* Center: Clean Desktop Navigation (max 4 items — zero crowding at 1024px) */}
+          <nav
+            aria-label="Main navigation"
+            className="hidden lg:flex items-center gap-1"
+            onMouseLeave={scheduleMenuClose}
+          >
+            {isAuthenticated ? (
+              <Link
+                to="/dashboard"
+                aria-current={isActive(["/dashboard"]) ? "page" : undefined}
+                className={linkClass(activePillKey === "dashboard")}
+              >
+                {renderActivePill("dashboard")}
+                <span className="relative z-10">Dashboard</span>
+              </Link>
+            ) : (
+              <Link
+                to="/explore"
+                aria-current={isActive(["/explore"]) ? "page" : undefined}
+                className={linkClass(activePillKey === "explore")}
+              >
+                {renderActivePill("explore")}
+                <span className="relative z-10">Explore</span>
               </Link>
             )}
 
-            <Link to="/explore" onClick={closeMenu} className={mobileLinkCls}>
-              Explore <span className="text-zinc-300 text-sm">→</span>
-            </Link>
-            <Link to="/faq" onClick={closeMenu} className={mobileLinkCls}>
-              FAQ <span className="text-zinc-300 text-sm">→</span>
-            </Link>
-            <Link to="/about" onClick={closeMenu} className={mobileLinkCls}>
-              About <span className="text-zinc-300 text-sm">→</span>
-            </Link>
-            <Link to="/contact" onClick={closeMenu} className={mobileLinkCls}>
-              Contact Us <span className="text-zinc-300 text-sm">→</span>
-            </Link>
-
             {isAuthenticated && (
-              <Link to="/codeforces" onClick={closeMenu} className={mobileLinkCls}>
-                Codeforces <span className="text-zinc-300 text-sm">→</span>
-              </Link>
-            )}
-
-            {isAuthenticated && (
-              <Link to="/account-center" onClick={closeMenu} className={mobileLinkCls}>
-                Account Center <span className="text-zinc-300 text-sm">→</span>
-              </Link>
-            )}
-
-            {/* ── Tools accordion ──────────────────────────────────────── */}
-            <button
-              aria-expanded={mobileMegaOpen}
-              aria-haspopup="true"
-              onClick={() => setMobileMegaOpen((v) => !v)}
-              className="px-5 py-3.5 text-[13px] font-semibold uppercase tracking-[0.09em] text-zinc-600 border-b border-zinc-100 hover:bg-zinc-50 hover:text-black transition-colors duration-150 flex items-center justify-between w-full text-left"
-            >
-              <span>Tools</span>
-              <Chevron open={mobileMegaOpen} className="text-zinc-400" />
-            </button>
-
-            {mobileMegaOpen && (
-              <div className="bg-zinc-50/60 border-b border-zinc-100">
-                {MEGA_MENU_ITEMS.map((item) => {
-                  const hasSubmenu = item.submenu && item.submenu.length > 0;
-
-                  if (hasSubmenu) {
-                    const isExpanded = expandedSubmenu === item.label;
-                    return (
-                      <div key={item.label} className="border-b border-zinc-100 last:border-0">
-                        {/* Accordion toggle */}
-                        <button
-                          aria-expanded={isExpanded}
-                          onClick={() =>
-                            setExpandedSubmenu(isExpanded ? null : item.label)
-                          }
-                          className="w-full text-left px-7 py-3 bg-zinc-900 text-white flex items-center justify-between"
-                        >
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm opacity-70">{item.icon}</span>
-                              <span className="text-[11px] font-semibold uppercase tracking-[0.09em]">
-                                {item.label}
-                              </span>
-                              <Tag label={item.tag} />
-                            </div>
-                            <p className="text-[11px] text-zinc-400 mt-0.5 pl-5 leading-snug font-normal">
-                              {item.desc}
-                            </p>
-                          </div>
-                          <Chevron open={isExpanded} className="text-zinc-400 ml-2 shrink-0" />
-                        </button>
-
-                        {isExpanded && (
-                          <div className="bg-white">
-                            {item.submenu.map((sub) => (
-                              <Link
-                                key={sub.label}
-                                to={sub.to}
-                                onClick={closeMenu}
-                                className="flex items-start gap-2.5 px-10 py-3 border-b border-zinc-50 last:border-0 hover:bg-zinc-50 hover:text-black transition-colors duration-150"
-                              >
-                                <span className="text-sm mt-0.5">{sub.icon}</span>
-                                <div>
-                                  <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-zinc-800">
-                                    {sub.label}
-                                  </p>
-                                  <p className="text-[11px] text-zinc-400 leading-snug mt-0.5">
-                                    {sub.desc}
-                                  </p>
-                                </div>
-                              </Link>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
+              <div
+                onMouseEnter={() => openMenuFor("analytics")}
+                className="relative"
+              >
+                <button
+                  ref={(el) => {
+                    triggerRefs.current.analytics = el;
+                  }}
+                  type="button"
+                  aria-expanded={activeMenu === "analytics"}
+                  aria-controls="nav-mega-popover"
+                  onClick={() =>
+                    activeMenu === "analytics" ? setActiveMenu(null) : openMenuFor("analytics")
                   }
-
-                  // Standard tool item
-                  const Wrapper     = item.to ? Link : "div";
-                  const wrapperProps = item.to ? { to: item.to, onClick: closeMenu } : {};
-
-                  return (
-                    <Wrapper
-                      key={item.label}
-                      {...wrapperProps}
-                      className={`flex items-start gap-2.5 px-7 py-3 border-b border-zinc-100 last:border-0 transition-colors duration-150 ${
-                        item.to
-                          ? "cursor-pointer hover:bg-zinc-50 hover:text-black"
-                          : "opacity-40 cursor-default"
-                      }`}
-                    >
-                      <span className="text-sm mt-0.5 opacity-60">{item.icon}</span>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-zinc-800">
-                            {item.label}
-                          </span>
-                          <Tag label={item.tag} />
-                        </div>
-                        <p className="text-[11px] text-zinc-400 leading-snug mt-0.5">{item.desc}</p>
-                      </div>
-                    </Wrapper>
-                  );
-                })}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      openMenuFor("analytics");
+                    }
+                  }}
+                  className={linkClass(activePillKey === "analytics")}
+                >
+                  {renderActivePill("analytics")}
+                  <span className="relative z-10 inline-flex items-center gap-1">
+                    Analytics
+                    <ChevronDown
+                      size={14}
+                      className={`transition-transform duration-200 ${activeMenu === "analytics" ? "rotate-180" : ""}`}
+                    />
+                  </span>
+                </button>
               </div>
             )}
-          </div>
 
-          {/* ── Auth section — pinned to bottom ──────────────────────────── */}
-          <div className="flex-shrink-0 border-t border-zinc-100 bg-white">
-            {!isAuthenticated ? (
-              <>
-                <Link to="/login" onClick={closeMenu} className={mobileLinkCls}>
-                  Login <span className="text-zinc-300 text-sm">→</span>
-                </Link>
-                <div className="px-4 py-3">
-                  <Link
-                    to="/signup"
-                    onClick={closeMenu}
-                    className="block w-full py-3 text-center text-[12px] font-bold uppercase tracking-[0.1em] bg-black text-white hover:bg-zinc-800 transition-colors duration-150 rounded-[2px]"
+            <div
+              onMouseEnter={() => openMenuFor("tools")}
+              className="relative"
+            >
+              <button
+                ref={(el) => {
+                  triggerRefs.current.tools = el;
+                }}
+                type="button"
+                aria-expanded={activeMenu === "tools"}
+                aria-controls="nav-mega-popover"
+                onClick={() =>
+                  activeMenu === "tools" ? setActiveMenu(null) : openMenuFor("tools")
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    openMenuFor("tools");
+                  }
+                }}
+                className={linkClass(activePillKey === "tools")}
+              >
+                {renderActivePill("tools")}
+                <span className="relative z-10 inline-flex items-center gap-1">
+                  Tools
+                  <ChevronDown
+                    size={14}
+                    className={`transition-transform duration-200 ${activeMenu === "tools" ? "rotate-180" : ""}`}
+                  />
+                </span>
+              </button>
+            </div>
+
+            {!isAuthenticated && (
+              <div
+                onMouseEnter={() => openMenuFor("resources")}
+                className="relative"
+              >
+                <button
+                  ref={(el) => {
+                    triggerRefs.current.resources = el;
+                  }}
+                  type="button"
+                  aria-expanded={activeMenu === "resources"}
+                  aria-controls="nav-mega-popover"
+                  onClick={() =>
+                    activeMenu === "resources" ? setActiveMenu(null) : openMenuFor("resources")
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      openMenuFor("resources");
+                    }
+                  }}
+                  className={linkClass(activePillKey === "resources")}
+                >
+                  {renderActivePill("resources")}
+                  <span className="relative z-10 inline-flex items-center gap-1">
+                    Resources
+                    <ChevronDown
+                      size={14}
+                      className={`transition-transform duration-200 ${activeMenu === "resources" ? "rotate-180" : ""}`}
+                    />
+                  </span>
+                </button>
+              </div>
+            )}
+
+            <Link
+              to={isAuthenticated ? "/apex-ai/workspace" : "/apex-ai"}
+              aria-current={isActive(["/apex-ai"]) ? "page" : undefined}
+              className={`relative inline-flex items-center gap-1.5 rounded-none px-3 py-1.5 text-[13.5px] font-semibold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] ${
+                isApexWorkspace
+                  ? "text-[#A5B4FC] hover:text-white"
+                  : "text-[#4338CA] hover:bg-[#EEF2FF]/70"
+              }`}
+            >
+              {renderActivePill("apex", "apex")}
+              <span className="relative z-10 inline-flex items-center gap-1.5">
+                <Sparkles size={14} />
+                APEX AI
+              </span>
+            </Link>
+
+            {/* Shared Stripe-style Morphing Mega-Menu Popover with Hover Bridge */}
+            <AnimatePresence>
+              {activeMenu && (
+                <motion.div
+                  id="nav-mega-popover"
+                  role="region"
+                  aria-label={`${activeMenu} menu`}
+                  initial={{ opacity: 0, y: 8, scale: 0.98, left: clampedLeft }}
+                  animate={{ opacity: 1, y: 0, scale: 1, left: clampedLeft }}
+                  exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 34, mass: 0.7 }}
+                  onMouseEnter={clearCloseTimer}
+                  onMouseLeave={scheduleMenuClose}
+                  className="absolute top-full pt-2.5 z-50"
+                  style={{ left: clampedLeft }}
+                >
+                  <motion.div
+                    layout
+                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                    className={`rounded-none ${
+                      isApexWorkspace
+                        ? "bg-[#151922] border border-white/10 shadow-2xl shadow-black/60"
+                        : "bg-white border border-stone-200 popover-shadow"
+                    }`}
                   >
-                    Sign Up
-                  </Link>
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={activeMenu}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.14 }}
+                      >
+                        {activeMenu === "analytics" && (
+                          <AnalyticsMenuContent
+                            onClose={() => setActiveMenu(null)}
+                            dark={isApexWorkspace}
+                          />
+                        )}
+                        {activeMenu === "tools" && (
+                          <ToolsMenuContent
+                            onClose={() => setActiveMenu(null)}
+                            dark={isApexWorkspace}
+                          />
+                        )}
+                        {activeMenu === "resources" && (
+                          <ResourcesMenuContent
+                            onClose={() => setActiveMenu(null)}
+                            dark={isApexWorkspace}
+                          />
+                        )}
+                      </motion.div>
+                    </AnimatePresence>
+                  </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </nav>
+
+          {/* Right: Desktop Utility & Auth Actions */}
+          <div className="hidden lg:flex items-center gap-2 shrink-0">
+            {isAuthenticated ? (
+              <>
+                <ContestReminderBell dark={isApexWorkspace} />
+                <div ref={accountRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveMenu(null);
+                      setAccountOpen((v) => !v);
+                    }}
+                    aria-expanded={accountOpen}
+                    aria-haspopup="menu"
+                    className={`inline-flex items-center gap-2 rounded-none border pl-1.5 pr-2.5 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] ${
+                      isApexWorkspace
+                        ? "border-white/10 bg-white/5 text-white hover:bg-white/10"
+                        : "border-stone-200 bg-[#F7F5F0] text-[#111317] hover:bg-[#EFEBE2]"
+                    }`}
+                  >
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#111317] text-[11px] font-bold text-white ring-1 ring-white/20">
+                      {initial}
+                    </span>
+                    <span className="text-[13px] font-semibold max-w-[110px] truncate">
+                      {firstName}
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`transition-transform duration-150 ${accountOpen ? "rotate-180" : ""} ${
+                        isApexWorkspace ? "text-slate-400" : "text-stone-500"
+                      }`}
+                    />
+                  </button>
+
+                  <AnimatePresence>
+                    {accountOpen && (
+                      <motion.div
+                        role="menu"
+                        initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                        transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+                        className={`absolute right-0 mt-2.5 w-60 rounded-none p-2 z-50 ${
+                          isApexWorkspace
+                            ? "bg-[#151922] border border-white/10 shadow-2xl shadow-black/60"
+                            : "bg-white border border-stone-200 popover-shadow"
+                        }`}
+                      >
+                        <div className={`px-3 py-2.5 mb-1 border-b ${isApexWorkspace ? "border-white/10" : "border-stone-100"}`}>
+                          <p className={`text-sm font-semibold truncate ${isApexWorkspace ? "text-white" : "text-[#111317]"}`}>
+                            {displayName}
+                          </p>
+                          <p className={`text-xs truncate ${isApexWorkspace ? "text-slate-400" : "text-[#6E7685]"}`}>
+                            {user?.email || ""}
+                          </p>
+                        </div>
+
+                        {[
+                          { to: "/account-center", label: "Account Center", icon: User },
+                          { to: "/explore", label: "Explore", icon: Compass },
+                          { to: "/about", label: "About", icon: BookOpen },
+                          { to: "/faq", label: "FAQ", icon: HelpCircle },
+                          { to: "/contact", label: "Contact", icon: MessageSquare },
+                        ].map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <Link
+                              key={item.to}
+                              to={item.to}
+                              role="menuitem"
+                              onClick={() => setAccountOpen(false)}
+                              className={`flex items-center gap-2.5 rounded-none px-3 py-2 text-sm font-medium transition-colors ${
+                                isApexWorkspace
+                                  ? "text-slate-200 hover:bg-white/10 hover:text-white"
+                                  : "text-[#111317] hover:bg-[#F7F5F0]"
+                              }`}
+                            >
+                              <Icon size={15} className={isApexWorkspace ? "text-slate-400" : "text-[#6E7685]"} />
+                              {item.label}
+                            </Link>
+                          );
+                        })}
+
+                        <div className={`my-1.5 border-t ${isApexWorkspace ? "border-white/10" : "border-stone-100"}`} />
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={handleLogout}
+                          className={`w-full flex items-center gap-2.5 rounded-none px-3 py-2 text-sm font-medium transition-colors ${
+                            isApexWorkspace
+                              ? "text-rose-400 hover:bg-rose-500/15"
+                              : "text-[#E11D48] hover:bg-[#FFF1F2]"
+                          }`}
+                        >
+                          <LogOut size={15} />
+                          Log out
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               </>
             ) : (
               <>
-                {/* User identity row */}
-                <div className="px-5 py-3.5 border-b border-zinc-100 flex items-center gap-3 bg-zinc-50/80">
-                  <span className="w-8 h-8 flex items-center justify-center bg-black text-white font-bold text-sm rounded-[2px] flex-shrink-0">
-                    {getUserInitial()}
-                  </span>
-                  <span className="text-[12px] font-semibold uppercase tracking-wide text-zinc-600">
-                    {getUserDisplayName()}
-                  </span>
-                </div>
-
-                <Link to="/github-intelligence" onClick={closeMenu} className={mobileLinkCls}>
-                  GitHub Data <span className="text-zinc-300 text-sm">→</span>
+                <Link
+                  to="/login"
+                  className="px-3.5 py-1.5 rounded-none text-[13.5px] font-semibold text-[#525866] hover:text-[#111317] hover:bg-stone-100/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29]"
+                >
+                  Log in
                 </Link>
-
-                <LogoutButton className="w-full px-5 py-3.5 text-[13px] border-b border-zinc-100 hover:bg-zinc-50 text-left" />
+                <Link
+                  to="/signup"
+                  className="inline-flex items-center gap-1.5 rounded-none bg-[#F15A29] hover:bg-[#DC4A1B] px-4 py-1.5 text-[13.5px] font-semibold text-white transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] focus-visible:ring-offset-2"
+                >
+                  Get Started
+                  <ArrowRight size={14} />
+                </Link>
               </>
             )}
           </div>
+
+          {/* Mobile/Tablet Right Controls (Bell is always accessible) */}
+          <div className="flex lg:hidden items-center gap-2">
+            {isAuthenticated && <ContestReminderBell dark={isApexWorkspace} />}
+            <button
+              type="button"
+              onClick={() => setMobileOpen((v) => !v)}
+              aria-expanded={mobileOpen}
+              aria-label={mobileOpen ? "Close menu" : "Open menu"}
+              className={`flex h-9 w-9 items-center justify-center rounded-none border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] ${
+                isApexWorkspace
+                  ? "border-white/15 text-white hover:bg-white/10"
+                  : "border-stone-200 text-[#111317] hover:bg-[#F7F5F0]"
+              }`}
+            >
+              {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
+          </div>
         </div>
-      )}
-    </nav>
+      </header>
+
+      {/* Apple-style Backdrop-Dimmed Mobile Drawer */}
+      <AnimatePresence>
+        {mobileOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setMobileOpen(false)}
+              className="absolute inset-0 bg-[#111317]/40 backdrop-blur-[2px]"
+              aria-hidden="true"
+            />
+
+            <motion.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Mobile navigation"
+              initial={{ x: "100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "100%" }}
+              transition={{ type: "spring", stiffness: 360, damping: 36 }}
+              className={`absolute top-0 right-0 h-full w-full max-w-[340px] flex flex-col shadow-2xl rounded-none ${
+                isApexWorkspace
+                  ? "bg-[#11141B] text-slate-50 border-l border-white/10"
+                  : "bg-white text-[#111317] border-l border-stone-200"
+              }`}
+            >
+              <div className={`flex h-16 items-center justify-between px-5 border-b shrink-0 ${isApexWorkspace ? "border-white/10" : "border-stone-200/80"}`}>
+                <Link to="/" onClick={closeAll}>
+                  <CodeLensLogo dark={isApexWorkspace} />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(false)}
+                  aria-label="Close menu"
+                  className={`flex h-9 w-9 items-center justify-center rounded-none border ${
+                    isApexWorkspace
+                      ? "border-white/15 text-slate-300 hover:text-white hover:bg-white/10"
+                      : "border-stone-200 text-[#525866] hover:text-[#111317] hover:bg-[#F7F5F0]"
+                  }`}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-5 py-4">
+                <div className={`grid gap-1 pb-3 border-b mb-1 ${isApexWorkspace ? "border-white/10" : "border-stone-200/70"}`}>
+                  {isAuthenticated && (
+                    <Link
+                      to="/dashboard"
+                      onClick={closeAll}
+                      className={`flex items-center gap-3 rounded-none px-3 py-2.5 text-[15px] font-semibold ${
+                        isApexWorkspace ? "text-white hover:bg-white/5" : "text-[#111317] hover:bg-[#F7F5F0]"
+                      }`}
+                    >
+                      <LayoutDashboard size={17} className="text-[#F15A29]" />
+                      Dashboard
+                    </Link>
+                  )}
+                  <Link
+                    to={isAuthenticated ? "/apex-ai/workspace" : "/apex-ai"}
+                    onClick={closeAll}
+                    className={`flex items-center gap-3 rounded-none px-3 py-2.5 text-[15px] font-semibold ${
+                      isApexWorkspace
+                        ? "bg-[#4F46E5]/20 text-[#C7D2FE]"
+                        : "bg-[#EEF2FF] text-[#4338CA]"
+                    }`}
+                  >
+                    <Sparkles size={17} />
+                    APEX AI
+                  </Link>
+                  <Link
+                    to="/explore"
+                    onClick={closeAll}
+                    className={`flex items-center gap-3 rounded-none px-3 py-2.5 text-[15px] font-semibold ${
+                      isApexWorkspace ? "text-slate-200 hover:bg-white/5" : "text-[#111317] hover:bg-[#F7F5F0]"
+                    }`}
+                  >
+                    <Compass size={17} className={isApexWorkspace ? "text-slate-400" : "text-[#525866]"} />
+                    Explore
+                  </Link>
+                </div>
+
+                {isAuthenticated && (
+                  <MobileAccordion
+                    title="Analytics"
+                    dark={isApexWorkspace}
+                    isOpen={mobileSection === "analytics"}
+                    onToggle={() =>
+                      setMobileSection((s) => (s === "analytics" ? null : "analytics"))
+                    }
+                  >
+                    {ANALYTICS_ITEMS.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <Link
+                          key={item.to}
+                          to={item.to}
+                          onClick={closeAll}
+                          className={`flex items-center gap-3 rounded-none px-3 py-2.5 text-sm font-medium ${
+                            isApexWorkspace ? "text-slate-200 hover:bg-white/5" : "text-[#111317] hover:bg-[#F7F5F0]"
+                          }`}
+                        >
+                          <span className={`flex h-8 w-8 items-center justify-center rounded-none ${item.tint}`}>
+                            <Icon size={15} />
+                          </span>
+                          {item.label}
+                        </Link>
+                      );
+                    })}
+                  </MobileAccordion>
+                )}
+
+                <MobileAccordion
+                  title="Tools & Contests"
+                  dark={isApexWorkspace}
+                  isOpen={mobileSection === "tools"}
+                  onToggle={() => setMobileSection((s) => (s === "tools" ? null : "tools"))}
+                >
+                  {TOOLS_PRIMARY.filter((t) => t.to).map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.to}
+                        to={item.to}
+                        onClick={closeAll}
+                        className={`flex items-center justify-between rounded-none px-3 py-2.5 text-sm font-medium ${
+                          isApexWorkspace ? "text-slate-200 hover:bg-white/5" : "text-[#111317] hover:bg-[#F7F5F0]"
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <span className={`flex h-8 w-8 items-center justify-center rounded-none ${item.tint}`}>
+                            <Icon size={15} />
+                          </span>
+                          {item.label}
+                        </span>
+                        <Badge tone={item.badge.tone}>{item.badge.text}</Badge>
+                      </Link>
+                    );
+                  })}
+                  <div className={`mt-1 pt-2 border-t grid grid-cols-2 gap-1.5 px-1 ${isApexWorkspace ? "border-white/10" : "border-stone-200/50"}`}>
+                    {CONTEST_PLATFORMS.map((p) => (
+                      <Link
+                        key={p.to}
+                        to={p.to}
+                        onClick={closeAll}
+                        className={`flex items-center gap-2 rounded-none px-2.5 py-2 text-xs font-medium ${
+                          isApexWorkspace
+                            ? "bg-white/5 text-slate-200 hover:bg-white/10"
+                            : "bg-[#F7F5F0] text-[#111317] hover:bg-[#EFEBE2]"
+                        }`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${p.dot}`} aria-hidden="true" />
+                        {p.label}
+                      </Link>
+                    ))}
+                  </div>
+                </MobileAccordion>
+
+                <MobileAccordion
+                  title="Resources"
+                  dark={isApexWorkspace}
+                  isOpen={mobileSection === "resources"}
+                  onToggle={() =>
+                    setMobileSection((s) => (s === "resources" ? null : "resources"))
+                  }
+                >
+                  {RESOURCES_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.to}
+                        to={item.to}
+                        onClick={closeAll}
+                        className={`flex items-center gap-3 rounded-none px-3 py-2.5 text-sm font-medium ${
+                          isApexWorkspace ? "text-slate-200 hover:bg-white/5" : "text-[#111317] hover:bg-[#F7F5F0]"
+                        }`}
+                      >
+                        <Icon size={15} className={isApexWorkspace ? "text-slate-400" : "text-[#525866]"} />
+                        {item.label}
+                      </Link>
+                    );
+                  })}
+                  <div className={`mt-1 pt-2 border-t grid grid-cols-2 gap-1.5 px-1 ${isApexWorkspace ? "border-white/10" : "border-stone-200/60"}`}>
+                    <Link
+                      to="/codeforces-integration"
+                      onClick={closeAll}
+                      className={`flex items-center gap-2 rounded-none px-2.5 py-2 text-xs font-medium ${
+                        isApexWorkspace
+                          ? "bg-white/5 text-slate-200 hover:bg-white/10"
+                          : "bg-[#F7F5F0] text-[#111317] hover:bg-[#EFEBE2]"
+                      }`}
+                    >
+                      <Code2 size={13} className="text-[#2563EB]" />
+                      CF Setup
+                    </Link>
+                    <Link
+                      to="/github-integration"
+                      onClick={closeAll}
+                      className={`flex items-center gap-2 rounded-none px-2.5 py-2 text-xs font-medium ${
+                        isApexWorkspace
+                          ? "bg-white/5 text-slate-200 hover:bg-white/10"
+                          : "bg-[#F7F5F0] text-[#111317] hover:bg-[#EFEBE2]"
+                      }`}
+                    >
+                      <GitBranch size={13} className="text-[#059669]" />
+                      GitHub OAuth
+                    </Link>
+                  </div>
+                </MobileAccordion>
+              </div>
+
+              {/* Pinned Bottom Bar */}
+              <div className={`p-5 border-t shrink-0 ${isApexWorkspace ? "border-white/10 bg-[#0B0D11]" : "border-stone-200 bg-[#F7F5F0]"}`}>
+                {isAuthenticated ? (
+                  <div className="space-y-3">
+                    <Link
+                      to="/account-center"
+                      onClick={closeAll}
+                      className={`flex items-center gap-3 rounded-none p-2.5 border transition-colors ${
+                        isApexWorkspace
+                          ? "bg-white/5 border-white/10 text-white"
+                          : "bg-white border-stone-200 text-[#111317]"
+                      }`}
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111317] text-sm font-bold text-white">
+                        {initial}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold truncate">{displayName}</span>
+                        <span className={`block text-xs truncate ${isApexWorkspace ? "text-slate-400" : "text-[#6E7685]"}`}>
+                          Account Center
+                        </span>
+                      </span>
+                      <ArrowRight size={15} className="text-slate-400 shrink-0" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className={`w-full flex items-center justify-center gap-2 rounded-none py-2.5 text-sm font-semibold transition-colors ${
+                        isApexWorkspace
+                          ? "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
+                          : "bg-[#FFF1F2] text-[#BE123C] border border-[#FECDD3] hover:bg-rose-100"
+                      }`}
+                    >
+                      <LogOut size={15} />
+                      Log out
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Link
+                      to="/login"
+                      onClick={closeAll}
+                      className="flex items-center justify-center rounded-none border border-stone-300 bg-white py-2.5 text-sm font-semibold text-[#111317]"
+                    >
+                      Log in
+                    </Link>
+                    <Link
+                      to="/signup"
+                      onClick={closeAll}
+                      className="flex items-center justify-center rounded-none bg-[#F15A29] py-2.5 text-sm font-semibold text-white"
+                    >
+                      Get Started
+                    </Link>
+                  </div>
+                )}
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }

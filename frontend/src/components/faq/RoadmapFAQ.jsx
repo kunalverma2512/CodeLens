@@ -1,25 +1,15 @@
-import FAQAccordion from "./FAQAccordion";
 import { roadmapFaqs } from "../../data/faqs/roadmap";
+import FAQSectionBlock from "./FAQSectionBlock";
 
-export default function RoadmapFAQ() {
+export default function RoadmapFAQ({ faqs = roadmapFaqs }) {
   return (
-    <section
-      aria-labelledby="roadmap-title"
-      className="py-20 px-6 sm:px-10 lg:px-16 bg-white text-black border-b-4 border-black"
-    >
-      <div className="mx-auto max-w-7xl">
-
-        <h2
-          id="roadmap-title"
-          className="text-4xl font-black uppercase mb-8"
-        >
-          Roadmap & Future Features
-        </h2>
-
-        <FAQAccordion faqs={roadmapFaqs} />
-
-      </div>
-
-    </section>
+    <FAQSectionBlock
+      id="roadmap"
+      titleId="roadmap-title"
+      eyebrow="What's Next"
+      dotColor="#4F46E5"
+      title="Roadmap & Future Features"
+      faqs={faqs}
+    />
   );
 }
