@@ -1,5 +1,6 @@
 import User from "../../models/User.js";
 import Otp from "../../models/Otp.js";
+import Session from "../../models/Session.js";
 import ApiError from "../../utils/ApiError.js";
 
 class AuthRepository {
@@ -48,7 +49,7 @@ class AuthRepository {
     if (typeof email !== "string") {
       throw new ApiError(400, "Invalid email");
     }
-    return await User.findOneAndUpdate(
+    const updated = await User.findOneAndUpdate(
       { email: { $eq: String(email) } },
       {
         $set: { password: hashedPassword },
@@ -57,6 +58,10 @@ class AuthRepository {
       },
       { new: true }
     );
+    if (updated?._id) {
+      await Session.deleteMany({ user: updated._id });
+    }
+    return updated;
   }
 
   static async deleteUserById(id) {

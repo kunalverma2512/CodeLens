@@ -95,7 +95,21 @@ class ContestService {
   }
 
   static async getUpcomingContests() {
-    return ContestRepository.getUpcomingContests("codeforces");
+    const contests = await ContestRepository.getUpcomingContests("codeforces");
+    const nowSec = Math.floor(Date.now() / 1000);
+    return contests
+      .filter((c) => {
+        if (Number.isFinite(c.startTimeSeconds) && Number.isFinite(c.durationSeconds)) {
+          return c.startTimeSeconds + c.durationSeconds > nowSec;
+        }
+        return true;
+      })
+      .map((c) => ({
+        ...c,
+        relativeTimeSeconds: Number.isFinite(c.startTimeSeconds)
+          ? nowSec - c.startTimeSeconds
+          : c.relativeTimeSeconds,
+      }));
   }
 
   static async getUserReminderIds(userId) {
@@ -108,6 +122,14 @@ class ContestService {
       throw new ApiError(404, "Contest not found. It may have already started or ended.");
     }
     if (!["BEFORE", "CODING"].includes(contest.phase)) {
+      throw new ApiError(400, "Reminders can only be set for upcoming or running contests.");
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      Number.isFinite(contest.startTimeSeconds) &&
+      Number.isFinite(contest.durationSeconds) &&
+      contest.startTimeSeconds + contest.durationSeconds <= nowSec
+    ) {
       throw new ApiError(400, "Reminders can only be set for upcoming or running contests.");
     }
 
@@ -125,7 +147,10 @@ class ContestService {
   }
 
   static async markReminderNotified(userId, contestId) {
-    await ContestRepository.markNotified(userId, "codeforces", contestId);
+    const updated = await ContestRepository.markNotified(userId, "codeforces", contestId);
+    if (!updated) {
+      throw new ApiError(404, "Reminder not found.", "REMINDER_NOT_FOUND");
+    }
     return { message: "Reminder marked as shown.", contestId };
   }
 }

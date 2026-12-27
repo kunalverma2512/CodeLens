@@ -10,7 +10,6 @@ const ContestReminderSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
     platform: {
       type: String,
@@ -28,5 +27,7 @@ ContestReminderSchema.index(
   { user: 1, platform: 1, contestId: 1 },
   { unique: true }
 );
+// Supports contest sync cleanup queries (pruneStaleReminders, removeCancelledContests)
+ContestReminderSchema.index({ platform: 1, contestId: 1 });
 
 export default mongoose.model("ContestReminder", ContestReminderSchema);

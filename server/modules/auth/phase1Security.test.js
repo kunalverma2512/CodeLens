@@ -1,6 +1,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import User from "../../models/User.js";
+import Session from "../../models/Session.js";
 import Otp from "../../models/Otp.js";
 import ApiError from "../../utils/ApiError.js";
 import AuthRepository from "./repository.js";
@@ -101,10 +102,16 @@ describe("Phase 1 — authMiddleware silent refresh & tokenVersion revocation", 
   const origRefreshSecret = process.env.JWT_REFRESH_SECRET;
   const origFindById = User.findById;
   const origFindByIdAndUpdate = User.findByIdAndUpdate;
+  const origSessionFindOne = Session.findOne;
+  const origSessionUpdateOne = Session.updateOne;
+  const origSessionDeleteMany = Session.deleteMany;
 
   beforeEach(() => {
     process.env.JWT_SECRET = "test-access-secret-value-at-least-32-chars-long";
     process.env.JWT_REFRESH_SECRET = "test-refresh-secret-value-at-least-32-chars-long";
+    Session.findOne = async () => null;
+    Session.updateOne = async () => ({});
+    Session.deleteMany = async () => ({});
   });
 
   afterEach(() => {
@@ -112,6 +119,9 @@ describe("Phase 1 — authMiddleware silent refresh & tokenVersion revocation", 
     process.env.JWT_REFRESH_SECRET = origRefreshSecret;
     User.findById = origFindById;
     User.findByIdAndUpdate = origFindByIdAndUpdate;
+    Session.findOne = origSessionFindOne;
+    Session.updateOne = origSessionUpdateOne;
+    Session.deleteMany = origSessionDeleteMany;
   });
 
   it("silently refreshes accessToken when accessToken cookie is missing (15m eviction) and refreshToken is valid", async () => {

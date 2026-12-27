@@ -1,38 +1,84 @@
-import './config/env.js';
-import mongoose from 'mongoose';
-import app from './app.js';
-import connectDB from './config/db.js';
-import { startContestSyncJob } from './jobs/contestSync.js';
+import "./config/env.js";
+import mongoose from "mongoose";
+import app from "./app.js";
+import connectDB from "./config/db.js";
+import { startContestSyncJob } from "./jobs/contestSync.js";
+import logger from "./utils/logger.js";
 
 const PORT = process.env.PORT || 5000;
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const startServer = async () => {
   await connectDB();
 
-  await startContestSyncJob();
+  const contestSyncHandle = await startContestSyncJob();
 
   const server = app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+    logger.info({ port: PORT, env: process.env.NODE_ENV }, "Server started");
   });
 
-  const shutdown = (signal) => {
-    console.log(`[Server] Received ${signal}, shutting down gracefully...`);
-    server.close(async () => {
-      try {
-        await mongoose.connection.close();
-        process.exit(0);
-      } catch (err) {
-        console.error('[Server] Error closing MongoDB connection:', err.message);
-        process.exit(1);
+  // Align keep-alive timeouts with upstream reverse proxies (Render / ALB) to prevent 502 races
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+
+  let isShuttingDown = false;
+
+  const shutdown = async (signal, exitCode = 0) => {
+    if (isShuttingDown) {
+      logger.warn({ signal }, "Shutdown already in progress, ignoring duplicate signal");
+      return;
+    }
+    isShuttingDown = true;
+    logger.info({ signal }, "Graceful shutdown started");
+
+    const forceExitTimer = setTimeout(() => {
+      logger.error("Graceful shutdown timed out; forcing exit");
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
+    forceExitTimer.unref();
+
+    try {
+      if (contestSyncHandle?.stop) {
+        await contestSyncHandle.stop();
       }
-    });
+
+      await new Promise((resolve, reject) => {
+        server.close((err) => {
+          if (err) reject(err);
+          else resolve();
+        });
+      });
+
+      await mongoose.connection.close(false);
+      clearTimeout(forceExitTimer);
+      logger.info("Graceful shutdown completed");
+      process.exit(exitCode);
+    } catch (err) {
+      clearTimeout(forceExitTimer);
+      logger.error({ err }, "Error during graceful shutdown");
+      process.exit(1);
+    }
   };
 
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on("SIGTERM", () => {
+    void shutdown("SIGTERM", 0);
+  });
+  process.on("SIGINT", () => {
+    void shutdown("SIGINT", 0);
+  });
+
+  process.on("unhandledRejection", (reason) => {
+    logger.fatal({ err: reason }, "Unhandled promise rejection");
+    void shutdown("unhandledRejection", 1);
+  });
+
+  process.on("uncaughtException", (err) => {
+    logger.fatal({ err }, "Uncaught exception");
+    void shutdown("uncaughtException", 1);
+  });
 };
 
 startServer().catch((err) => {
-  console.error('Failed to start server:', err);
+  logger.fatal({ err }, "Failed to start server");
   process.exit(1);
 });

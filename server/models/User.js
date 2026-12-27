@@ -82,4 +82,10 @@ const userSchema = new mongoose.Schema({
   }
 }, { timestamps: true });
 
+// Auto-expire abandoned unverified local signups after 24h so emails cannot be squatted permanently
+userSchema.index(
+  { createdAt: 1 },
+  { expireAfterSeconds: 86400, partialFilterExpression: { isVerified: false } }
+);
+
 export default mongoose.model("User", userSchema);

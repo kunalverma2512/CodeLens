@@ -10,7 +10,6 @@ const CodeforcesSubmissionSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
 
     // ─── CF Submission Fields ─────────────────────────────────────────
@@ -76,7 +75,7 @@ CodeforcesSubmissionSchema.index({ user: 1, submissionId: 1 }, { unique: true })
 CodeforcesSubmissionSchema.index({ user: 1, creationTimeSeconds: -1 });
 // Index for tag-based analysis
 CodeforcesSubmissionSchema.index({ user: 1, "problem.tags": 1 });
-// Index for verdict-based filtering
-CodeforcesSubmissionSchema.index({ user: 1, verdict: 1 });
+// Index for verdict-based filtering sorted by recency (used by APEX context compiler)
+CodeforcesSubmissionSchema.index({ user: 1, verdict: 1, creationTimeSeconds: -1 });
 
 export default mongoose.model("CodeforcesSubmission", CodeforcesSubmissionSchema);

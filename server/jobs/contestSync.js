@@ -4,6 +4,7 @@ import os from "node:os";
 import ContestService from "../modules/contests/service.js";
 import ContestRepository from "../modules/contests/repository.js";
 import SyncLock from "../models/SyncLock.js";
+import logger from "../utils/logger.js";
 
 const JOB_NAME = "contestSync";
 // Must comfortably exceed the slowest expected sync duration — this is the
@@ -51,7 +52,7 @@ export const acquireLock = async (jobName, ttlMs, ownerId) => {
       // Another instance's upsert won the atomic race for this tick.
       return false;
     }
-    console.warn(`[Contest Sync] Lock acquisition failed (${jobName}):`, err.message);
+    logger.warn({ err, jobName }, "Contest sync lock acquisition failed");
     return false;
   }
 };
@@ -71,10 +72,10 @@ export const renewLock = async (jobName, ttlMs, ownerId) => {
       { lockedUntil: new Date(now.getTime() + ttlMs) }
     );
     if (res && res.matchedCount === 0) {
-      console.warn(`[Contest Sync] Lock renewal matched 0 docs (${jobName}, owner ${ownerId}) — lease was lost.`);
+      logger.warn({ jobName, ownerId }, "Contest sync lock renewal matched 0 docs; lease was lost");
     }
   } catch (err) {
-    console.warn(`[Contest Sync] Lock renewal failed (${jobName}):`, err.message);
+    logger.warn({ err, jobName }, "Contest sync lock renewal failed");
   }
 };
 
@@ -88,7 +89,7 @@ export const releaseLock = async (jobName, ownerId) => {
     await SyncLock.deleteOne({ jobName, ownerId });
   } catch (err) {
     // Non-fatal: the lease will simply expire naturally via TTL.
-    console.warn(`[Contest Sync] Lock release failed (${jobName}):`, err.message);
+    logger.warn({ err, jobName }, "Contest sync lock release failed");
   }
 };
 
@@ -112,58 +113,84 @@ export const createRunSync = ({
   renew = renewLock,
 }) => {
   let isRunning = false;
+  let inFlightPromise = null;
+  let activeHeartbeat = null;
+
+  const clearActiveHeartbeat = () => {
+    if (activeHeartbeat) {
+      clearInterval(activeHeartbeat);
+      activeHeartbeat = null;
+    }
+  };
 
   const runSync = async () => {
     const runId = crypto.randomUUID();
 
     if (isRunning) {
-      console.log(`[Contest Sync] Skipped (run ${runId}) — previous sync on this instance is still in progress.`);
+      logger.info({ runId, jobName }, "Contest sync skipped; previous run still in progress");
       return { outcome: "skipped-running", runId };
     }
 
     // Set in-flight flag BEFORE awaiting acquire() to close the async race window
     isRunning = true;
     const ownerId = `${instanceId}:${runId}`;
-    let acquired;
+
+    const execPromise = (async () => {
+      let acquired;
+      try {
+        acquired = await acquire(jobName, ttlMs, ownerId);
+      } catch (err) {
+        isRunning = false;
+        throw err;
+      }
+
+      if (!acquired) {
+        isRunning = false;
+        logger.info({ runId, jobName }, "Contest sync skipped; another instance holds the lease");
+        return { outcome: "skipped-locked", runId };
+      }
+
+      logger.info({ runId, jobName, ownerId }, "Contest sync lease acquired; starting sync");
+
+      let renewing = false;
+      activeHeartbeat = setInterval(() => {
+        if (renewing) return;
+        renewing = true;
+        Promise.resolve(renew(jobName, ttlMs, ownerId)).finally(() => {
+          renewing = false;
+        });
+      }, renewalIntervalMs);
+
+      try {
+        const { synced } = await syncFn();
+        logger.info({ runId, jobName, synced }, "Contest sync completed");
+        return { outcome: "synced", runId, synced };
+      } catch (err) {
+        logger.error({ err, runId, jobName }, "Contest sync failed");
+        return { outcome: "failed", runId, error: err.message };
+      } finally {
+        clearActiveHeartbeat();
+        isRunning = false;
+        await release(jobName, ownerId);
+      }
+    })();
+
+    inFlightPromise = execPromise;
     try {
-      acquired = await acquire(jobName, ttlMs, ownerId);
-    } catch (err) {
-      isRunning = false;
-      throw err;
-    }
-
-    if (!acquired) {
-      isRunning = false;
-      console.log(`[Contest Sync] Skipped (run ${runId}) — another instance holds the lease.`);
-      return { outcome: "skipped-locked", runId };
-    }
-
-    console.log(`[Contest Sync] Acquired lease (run ${runId}, owner ${ownerId}) — starting sync.`);
-
-    let renewing = false;
-    const heartbeat = setInterval(() => {
-      if (renewing) return;
-      renewing = true;
-      Promise.resolve(renew(jobName, ttlMs, ownerId)).finally(() => {
-        renewing = false;
-      });
-    }, renewalIntervalMs);
-
-    try {
-      const { synced } = await syncFn();
-      console.log(`[Contest Sync] Run ${runId} synced ${synced} Codeforces contest(s).`);
-      return { outcome: "synced", runId, synced };
-    } catch (err) {
-      console.error(`[Contest Sync] Run ${runId} failed:`, err.message);
-      return { outcome: "failed", runId, error: err.message };
+      return await execPromise;
     } finally {
-      clearInterval(heartbeat);
-      isRunning = false;
-      await release(jobName, ownerId);
+      if (inFlightPromise === execPromise) {
+        inFlightPromise = null;
+      }
     }
   };
 
-  return { runSync, getIsRunning: () => isRunning };
+  return {
+    runSync,
+    getIsRunning: () => isRunning,
+    getInFlightPromise: () => inFlightPromise,
+    clearActiveHeartbeat,
+  };
 };
 
 export const startContestSyncJob = async () => {
@@ -174,11 +201,11 @@ export const startContestSyncJob = async () => {
   try {
     await SyncLock.init();
   } catch (err) {
-    console.error("[Contest Sync] Failed to initialize SyncLock index — contest sync disabled for this instance:", err.message);
-    return;
+    logger.error({ err }, "Failed to initialize SyncLock index; contest sync disabled");
+    return { stop: async () => {} };
   }
 
-  const { runSync } = createRunSync({
+  const { runSync, getInFlightPromise, clearActiveHeartbeat } = createRunSync({
     jobName: JOB_NAME,
     ttlMs: LOCK_TTL_MS,
     renewalIntervalMs: RENEWAL_INTERVAL_MS,
@@ -186,14 +213,33 @@ export const startContestSyncJob = async () => {
     syncFn: async () => {
       const result = await ContestService.syncCodeforcesContests();
       await ContestRepository.pruneOldFinishedContests("codeforces", 20).catch((err) =>
-        console.warn("[Contest Sync] Failed to prune old finished contests:", err.message)
+        logger.warn({ err }, "Failed to prune old finished contests")
       );
       return result;
     },
   });
 
-  cron.schedule("0 * * * *", runSync);
+  const task = cron.schedule("0 * * * *", runSync);
   runSync().catch((err) =>
-    console.error("[Contest Sync] Initial startup sync failed:", err.message)
+    logger.error({ err }, "Initial startup contest sync failed")
   );
+
+  return {
+    stop: async (drainTimeoutMs = 5_000) => {
+      if (task && typeof task.stop === "function") {
+        task.stop();
+      }
+      clearActiveHeartbeat();
+      const pending = getInFlightPromise();
+      if (pending) {
+        await Promise.race([
+          pending.catch(() => {}),
+          new Promise((resolve) => {
+            const timer = setTimeout(resolve, drainTimeoutMs);
+            timer.unref();
+          }),
+        ]);
+      }
+    },
+  };
 };

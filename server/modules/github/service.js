@@ -2,6 +2,7 @@ import axios from "axios";
 import User from "../../models/User.js";
 import GithubData from "../../models/GithubData.js";
 import ApiError from "../../utils/ApiError.js";
+import logger from "../../utils/logger.js";
 import { decryptSecret } from "../../utils/cryptoHelper.js";
 
 const GH_API = "https://api.github.com";
@@ -119,7 +120,7 @@ const projectEvent = (e) => ({
   created_at: e.created_at || null,
 });
 
-async function ghFetch(url, token, params = {}, { critical = false } = {}) {
+async function ghFetch(url, token, params = {}, { critical = false, onFailure = null } = {}) {
   try {
     const res = await axios.get(url, {
       timeout: GH_TIMEOUT_MS,
@@ -129,22 +130,20 @@ async function ghFetch(url, token, params = {}, { critical = false } = {}) {
     return res.data;
   } catch (err) {
     if (err.response?.status === 401) {
-      throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.");
+      throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.", "GITHUB_TOKEN_INVALID");
     }
     if (isRateLimitError(err)) {
-      throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.");
+      throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.", "GITHUB_RATE_LIMITED");
     }
     if (critical) {
-      throw new ApiError(502, "Failed to fetch required data from GitHub. Please try again later.");
+      throw new ApiError(502, "Failed to fetch required data from GitHub. Please try again later.", "GITHUB_UPSTREAM_ERROR");
     }
-    if (err.response?.status === 404 || err.response?.status === 403 || err.response?.status === 422) {
-      return null;
-    }
+    if (typeof onFailure === "function") onFailure();
     return null;
   }
 }
 
-async function ghSearch(query, token, perPage = 100) {
+async function ghSearch(query, token, perPage = 100, { onFailure = null } = {}) {
   try {
     const res = await axios.get(`${GH_API}/search/issues`, {
       timeout: GH_TIMEOUT_MS,
@@ -154,12 +153,13 @@ async function ghSearch(query, token, perPage = 100) {
     return res.data || { total_count: 0, items: [] };
   } catch (err) {
     if (err.response?.status === 401) {
-      throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.");
+      throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.", "GITHUB_TOKEN_INVALID");
     }
     if (isRateLimitError(err)) {
-      throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.");
+      throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.", "GITHUB_RATE_LIMITED");
     }
-    return { total_count: 0, items: [] };
+    if (typeof onFailure === "function") onFailure();
+    return null;
   }
 }
 
@@ -169,12 +169,20 @@ class GitHubService {
       .select("oauth.github.accessToken oauth.github.username oauth.github.id handles.github authProvider")
       .lean();
     if (!user?.oauth?.github?.id && !user?.oauth?.github?.accessToken) {
-      throw new ApiError(400, "GitHub account not connected. Please connect from Account Center.");
+      throw new ApiError(
+        400,
+        "GitHub account not connected. Please connect from Account Center.",
+        "GITHUB_NOT_CONNECTED"
+      );
     }
 
     const token = decryptSecret(user?.oauth?.github?.accessToken);
     if (!token) {
-      throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.");
+      throw new ApiError(
+        401,
+        "GitHub token invalid or expired. Please reconnect.",
+        "GITHUB_TOKEN_INVALID"
+      );
     }
 
     return {
@@ -184,7 +192,7 @@ class GitHubService {
   }
 
   /** ── Paginated repository fetch (owner repos, up to 300) ───────────── */
-  static async #fetchAllRepos(token) {
+  static async #fetchAllRepos(token, { onTruncated = null } = {}) {
     const allRepos = [];
     for (let page = 1; page <= MAX_REPO_PAGES; page++) {
       const batch = await ghFetch(
@@ -195,8 +203,9 @@ class GitHubService {
       );
       if (!Array.isArray(batch)) {
         if (page === 1) {
-          throw new ApiError(502, "Failed to fetch repositories from GitHub.");
+          throw new ApiError(502, "Failed to fetch repositories from GitHub.", "GITHUB_UPSTREAM_ERROR");
         }
+        if (typeof onTruncated === "function") onTruncated();
         break;
       }
       allRepos.push(...batch);
@@ -206,7 +215,7 @@ class GitHubService {
   }
 
   /** ── GraphQL contribution calendar (uses `viewer` — never stale) ────── */
-  static async #fetchContributions(token) {
+  static async #fetchContributions(token, { onFailure = null } = {}) {
     const query = `query {
       viewer {
         contributionsCollection {
@@ -235,19 +244,22 @@ class GitHubService {
       if (Array.isArray(res.data?.errors) && res.data.errors.length > 0) {
         const msg = String(res.data.errors[0]?.message || "").toLowerCase();
         if (msg.includes("rate limit")) {
-          throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.");
+          throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.", "GITHUB_RATE_LIMITED");
         }
-        console.warn("[GitHub GraphQL] Partial/query errors:", res.data.errors.map((e) => e.message).join("; "));
+        logger.warn({ errors: res.data.errors.map((e) => e.message) }, "GitHub GraphQL partial query errors");
       }
-      return res.data?.data?.viewer?.contributionsCollection || null;
+      const data = res.data?.data?.viewer?.contributionsCollection || null;
+      if (!data && typeof onFailure === "function") onFailure();
+      return data;
     } catch (err) {
       if (err instanceof ApiError) throw err;
       if (err.response?.status === 401) {
-        throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.");
+        throw new ApiError(401, "GitHub token invalid or expired. Please reconnect.", "GITHUB_TOKEN_INVALID");
       }
       if (isRateLimitError(err)) {
-        throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.");
+        throw new ApiError(429, "GitHub rate limit exceeded. Please try again later.", "GITHUB_RATE_LIMITED");
       }
+      if (typeof onFailure === "function") onFailure();
       return null;
     }
   }
@@ -345,10 +357,13 @@ class GitHubService {
           "oauth.github.profileUrl": rawProfile.html_url || `https://github.com/${liveUsername}`,
           "handles.github": liveUsername,
         }
-      }).catch((err) => console.warn("[GitHub] Failed to update renamed handle:", err.message));
+      }).catch((err) => logger.warn({ err, userId: String(userId) }, "Failed to update renamed GitHub handle"));
     }
 
-    console.log(`[GitHub] ▶ Fetching fresh Dashboard data for @${liveUsername}`);
+    logger.info({ userId: String(userId) }, "Fetching fresh GitHub dashboard data");
+
+    const partialFailures = new Set();
+    const markFailure = (key) => () => partialFailures.add(key);
 
     // 2. Parallel fetch remaining GitHub endpoints
     const [
@@ -356,15 +371,15 @@ class GitHubService {
       events, contributions,
       mergedPrs, allPrs, issues,
     ] = await Promise.all([
-      ghFetch(`${GH_API}/user/orgs`, token, { per_page: 100 }),
-      this.#fetchAllRepos(token),
-      ghFetch(`${GH_API}/users/${encodedUser}/gists`, token, { per_page: 30 }),
-      ghFetch(`${GH_API}/user/starred`, token, { per_page: 30, sort: "created" }),
-      ghFetch(`${GH_API}/users/${encodedUser}/events`, token, { per_page: 100 }),
-      this.#fetchContributions(token),
-      ghSearch(`author:${liveUsername} type:pr is:merged`, token, 20),
-      ghSearch(`author:${liveUsername} type:pr`, token, 1),
-      ghSearch(`author:${liveUsername} type:issue`, token, 20),
+      ghFetch(`${GH_API}/user/orgs`, token, { per_page: 100 }, { onFailure: markFailure("orgs") }),
+      this.#fetchAllRepos(token, { onTruncated: markFailure("repos") }),
+      ghFetch(`${GH_API}/users/${encodedUser}/gists`, token, { per_page: 30 }, { onFailure: markFailure("gists") }),
+      ghFetch(`${GH_API}/user/starred`, token, { per_page: 30, sort: "created" }, { onFailure: markFailure("starred") }),
+      ghFetch(`${GH_API}/users/${encodedUser}/events`, token, { per_page: 100 }, { onFailure: markFailure("events") }),
+      this.#fetchContributions(token, { onFailure: markFailure("contributions") }),
+      ghSearch(`author:${liveUsername} type:pr is:merged`, token, 20, { onFailure: markFailure("mergedPrs") }),
+      ghSearch(`author:${liveUsername} type:pr`, token, 1, { onFailure: markFailure("allPrs") }),
+      ghSearch(`author:${liveUsername} type:issue`, token, 20, { onFailure: markFailure("issues") }),
     ]);
 
     const projectedRepos = (repos || []).map(projectRepo);
@@ -380,7 +395,10 @@ class GitHubService {
         const [owner, repoName] = String(r.full_name || "").split("/");
         if (!owner || !repoName) return Promise.resolve({ repo: r.name, langs: {} });
         const langUrl = `${GH_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/languages`;
-        return ghFetch(langUrl, token).then((langs) => ({ repo: r.name, langs: langs || {} }));
+        return ghFetch(langUrl, token, {}, { onFailure: markFailure("languages") }).then((langs) => ({
+          repo: r.name,
+          langs: langs || {},
+        }));
       })
     );
 
@@ -413,13 +431,17 @@ class GitHubService {
     const metrics = this.#computeMetrics({
       repos: projectedRepos,
       contributions,
-      mergedPrs,
-      allPrs,
+      mergedPrs: mergedPrs || { total_count: 0, items: [] },
+      allPrs: allPrs || { total_count: 0, items: [] },
     });
 
-    console.log(`[GitHub] ✓ Complete`);
+    logger.info(
+      { userId: String(userId), partialFailures: [...partialFailures] },
+      "GitHub dashboard fetch complete"
+    );
 
     return {
+      _partialFailures: [...partialFailures],
       profile: projectProfile(rawProfile),
       orgs: (orgs || []).map(projectOrg),
       repos: projectedRepos,
@@ -456,18 +478,103 @@ class GitHubService {
     };
   }
 
-  static async #performDeduplicatedSync(userId, token, username) {
+  /**
+   * Preserves valid cached sub-sections when a non-critical GitHub endpoint
+   * fails during sync so we never poison the 6-hour cache with zeros/nulls.
+   */
+  static #mergeWithPreviousCache(freshData, previousData) {
+    const failed = Array.isArray(freshData?._partialFailures)
+      ? new Set(freshData._partialFailures)
+      : new Set();
+    const cleaned = { ...freshData };
+    delete cleaned._partialFailures;
+
+    if (failed.size === 0 || !previousData) {
+      return { mergedData: cleaned, isStale: failed.size > 0 };
+    }
+
+    if (failed.has("orgs") && Array.isArray(previousData.orgs)) {
+      cleaned.orgs = previousData.orgs;
+    }
+    if (failed.has("repos") && Array.isArray(previousData.repos) && previousData.repos.length > cleaned.repos.length) {
+      cleaned.repos = previousData.repos;
+      cleaned.ownedRepos = previousData.ownedRepos;
+      cleaned.forkedRepos = previousData.forkedRepos;
+      cleaned.topByStars = previousData.topByStars;
+      cleaned.recentlyPushed = previousData.recentlyPushed;
+      cleaned.totalStars = previousData.totalStars;
+      cleaned.totalForks = previousData.totalForks;
+    }
+    if (failed.has("contributions") && previousData.contributions) {
+      cleaned.contributions = previousData.contributions;
+      if (previousData.metrics) {
+        cleaned.metrics = {
+          ...cleaned.metrics,
+          totalCommits: previousData.metrics.totalCommits,
+          totalPRs: previousData.metrics.totalPRs,
+          totalReviews: previousData.metrics.totalReviews,
+          totalIssues: previousData.metrics.totalIssues,
+          activeDays: previousData.metrics.activeDays,
+          longestStreak: previousData.metrics.longestStreak,
+          consistencyScore: previousData.metrics.consistencyScore,
+          collabScore: previousData.metrics.collabScore,
+        };
+      }
+    }
+    if (failed.has("languages") && Array.isArray(previousData.langByBytes) && previousData.langByBytes.length > 0) {
+      cleaned.langByBytes = previousData.langByBytes;
+      cleaned.repoLanguages = previousData.repoLanguages;
+    }
+    if (failed.has("gists") && Array.isArray(previousData.gists)) {
+      cleaned.gists = previousData.gists;
+    }
+    if (failed.has("starred") && Array.isArray(previousData.starred)) {
+      cleaned.starred = previousData.starred;
+      cleaned.starredTopics = previousData.starredTopics;
+      cleaned.starredLangs = previousData.starredLangs;
+    }
+    if (failed.has("events") && Array.isArray(previousData.events)) {
+      cleaned.events = previousData.events;
+    }
+    if ((failed.has("mergedPrs") || failed.has("allPrs")) && previousData.prs) {
+      cleaned.prs = previousData.prs;
+      if (previousData.metrics?.mergeRatio !== undefined) {
+        cleaned.metrics = { ...cleaned.metrics, mergeRatio: previousData.metrics.mergeRatio };
+      }
+    }
+    if (failed.has("issues") && previousData.issues) {
+      cleaned.issues = previousData.issues;
+    }
+
+    return { mergedData: cleaned, isStale: true };
+  }
+
+  static async #performDeduplicatedSync(userId, token, username, existingCache = null) {
     const key = String(userId);
     if (inFlightSyncs.has(key)) {
       return await inFlightSyncs.get(key);
     }
 
     const syncPromise = (async () => {
-      const data = await this.#fetchDashboardData(userId, token, username);
+      const freshData = await this.#fetchDashboardData(userId, token, username);
+
+      // Re-verify GitHub is still connected before persisting (prevents resurrecting orphan docs after disconnect)
+      const stillLinked = await User.findById(userId).select("oauth.github.id").lean();
+      if (!stillLinked?.oauth?.github?.id) {
+        throw new ApiError(
+          400,
+          "GitHub account not connected. Please connect from Account Center.",
+          "GITHUB_NOT_CONNECTED"
+        );
+      }
+
+      const previousData = existingCache?.data || (await GithubData.findOne({ userId }).lean())?.data || null;
+      const { mergedData, isStale } = this.#mergeWithPreviousCache(freshData, previousData);
+
       const now = new Date();
       const githubData = await GithubData.findOneAndUpdate(
         { userId },
-        { $set: { userId, data, lastSyncedAt: now } },
+        { $set: { userId, data: mergedData, lastSyncedAt: now } },
         { upsert: true, new: true }
       );
       await User.findByIdAndUpdate(userId, {
@@ -479,9 +586,9 @@ class GitHubService {
         }
       });
       return {
-        ...data,
+        ...mergedData,
         lastSyncedAt: githubData?.lastSyncedAt || now,
-        isStale: false,
+        isStale,
       };
     })();
 
@@ -511,14 +618,14 @@ class GitHubService {
     }
 
     try {
-      return await this.#performDeduplicatedSync(userId, token, username);
+      return await this.#performDeduplicatedSync(userId, token, username, cached);
     } catch (err) {
       // Never hide invalid/revoked token errors — surface them so user can reconnect
       if (err instanceof ApiError && err.statusCode === 401) {
         throw err;
       }
       if (hasValidCache) {
-        console.warn(`[GitHub] Serving stale cache for user ${userId}: ${err.message}`);
+        logger.warn({ err, userId: String(userId) }, "Serving stale GitHub cache after upstream error");
         return {
           ...cached.data,
           lastSyncedAt: cached.lastSyncedAt,
@@ -590,6 +697,10 @@ class GitHubService {
   // Test helpers (pure computation)
   static _testComputeMetrics(args) {
     return this.#computeMetrics(args);
+  }
+
+  static _testMergeWithPreviousCache(freshData, previousData) {
+    return this.#mergeWithPreviousCache(freshData, previousData);
   }
 }
 

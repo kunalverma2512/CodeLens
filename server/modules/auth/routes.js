@@ -77,6 +77,13 @@ router.get("/csrf-token", (req, res) => {
 router.get("/me", authMiddleware, AuthController.getMe);
 
 /**
+ * Active device session management
+ */
+router.get("/sessions", authMiddleware, AuthController.listSessions);
+router.delete("/sessions", csrfProtection, authMiddleware, AuthController.revokeAllSessions);
+router.delete("/sessions/:sessionId", csrfProtection, authMiddleware, AuthController.revokeSession);
+
+/**
  * POST /api/auth/logout
  * Clears auth cookies and revokes the stored refresh token.
  * authMiddleware populates req.user for DB-side revocation.

@@ -10,9 +10,8 @@ const CodeforcesRatingHistorySchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
-    handle: { type: String, required: true, index: true },
+    handle: { type: String, required: true },
 
     // ─── CF RatingChange Fields ───────────────────────────────────────
     contestId: { type: Number, required: true },
