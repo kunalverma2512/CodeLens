@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1](https://github.com/kunalverma2512/CodeLens/compare/v1.2.0...v1.2.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **server:** add multi-device sessions, structured logging, readiness, and hardening ([fff787c](https://github.com/kunalverma2512/CodeLens/commit/fff787c931af827fc23a881809546e0935c331df))
+* **server:** add multi-device sessions, structured logging, readiness, and hardening ([c521207](https://github.com/kunalverma2512/CodeLens/commit/c5212070b0bd02040b662fac61c26948c61a0f98))
+
 ## [1.2.0](https://github.com/kunalverma2512/CodeLens/compare/v1.1.0...v1.2.0) (2026-12-27)
 
 
