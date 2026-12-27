@@ -1,6 +1,6 @@
 {
   "name": "codelens",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "> **Stop guessing. Start growing.**   > CodeLens aggregates your GitHub, LeetCode, and Codeforces data into a single AI-powered command center that tells you exactly what to learn next.",
   "main": "index.js",
   "scripts": {},
