@@ -21,12 +21,25 @@ class AiController {
 
   /**
    * GET /api/ai/dashboard-summary
-   * Fetches the cached dashboard summary (24h TTL) or generates a new one.
+   * Fetches the cached dashboard summary (24h TTL, invalidated on sync) or generates a new one.
    */
   static async getDashboardSummary(req, res, next) {
     try {
-      const summary = await AiService.getDashboardSummary(req.user._id);
-      res.json(ApiResponse.success("Dashboard summary retrieved successfully.", { summary }));
+      const result = await AiService.getDashboardSummary(req.user._id);
+      res.json(ApiResponse.success("Dashboard summary retrieved successfully.", result));
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * POST /api/ai/dashboard-summary/refresh
+   * Forces regeneration of the Command Center reality briefing.
+   */
+  static async refreshDashboardSummary(req, res, next) {
+    try {
+      const result = await AiService.getDashboardSummary(req.user._id, { forceRefresh: true });
+      res.json(ApiResponse.success("Dashboard summary refreshed successfully.", result));
     } catch (err) {
       next(err);
     }

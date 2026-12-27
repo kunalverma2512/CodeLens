@@ -96,6 +96,40 @@ export const aiInsightLimiter = rateLimit({
   },
 });
 
+export const dashboardSummaryLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many dashboard briefing requests. Please wait a few minutes before trying again.",
+  },
+  keyGenerator: (req) => {
+    if (req.user && req.user._id) {
+      return `dash-summary:${req.user._id.toString()}`;
+    }
+    return ipKeyGenerator(req.ip || req.socket?.remoteAddress || "unknown");
+  },
+});
+
+export const dashboardSummaryRefreshLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour window
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "You can manually re-analyze your briefing up to 5 times per hour. Please wait before trying again.",
+  },
+  keyGenerator: (req) => {
+    if (req.user && req.user._id) {
+      return `dash-summary-refresh:${req.user._id.toString()}`;
+    }
+    return ipKeyGenerator(req.ip || req.socket?.remoteAddress || "unknown");
+  },
+});
+
 export const apexCreateConvLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour window
   max: 30,

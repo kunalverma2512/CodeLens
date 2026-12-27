@@ -139,6 +139,32 @@ describe("Phase 5 — csrf-csrf signed double-submit cookie protection", () => {
     assert.equal(errMixed?.statusCode, 403);
   });
 
+  it("rejects unsafe requests with missing req.cookies or CSRF cookie and allows GET", async () => {
+    const noCookiesReq = { method: "POST", headers: {} };
+    const noCookiesErr = await runMiddleware(csrfProtection, noCookiesReq, makeReqRes().res);
+    assert.equal(noCookiesErr?.statusCode, 403);
+    assert.equal(noCookiesErr?.code, "EBADCSRFTOKEN");
+
+    const missingCookie = makeReqRes({
+      method: "POST",
+      cookies: { refreshToken: makeRefresh("userA", 0) },
+      headers: { "x-csrf-token": "some-token" },
+    });
+    const missingCookieErr = await runMiddleware(
+      csrfProtection,
+      missingCookie.req,
+      missingCookie.res
+    );
+    assert.equal(missingCookieErr?.statusCode, 403);
+    assert.equal(missingCookieErr?.code, "EBADCSRFTOKEN");
+
+    const safeGet = makeReqRes({
+      method: "GET",
+      cookies: { refreshToken: makeRefresh("userA", 0) },
+    });
+    assert.equal(await runMiddleware(csrfProtection, safeGet.req, safeGet.res), null);
+  });
+
   it("clears both the new CSRF cookie and legacy _csrf cookie with httpOnly: true", () => {
     const { res, clearedCookies } = makeReqRes();
     clearCsrfCookie(res);

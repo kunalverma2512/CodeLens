@@ -72,6 +72,12 @@ const userSchema = new mongoose.Schema({
   // Dashboard AI Summary Cache
   dashboardSummary: {
     content: { type: String, default: null },
+    structured: { type: mongoose.Schema.Types.Mixed, default: null },
+    dataSignature: { type: String, default: null },
+    connectedPlatforms: {
+      codeforces: { type: Boolean, default: false },
+      github: { type: Boolean, default: false }
+    },
     lastGeneratedAt: { type: Date, default: null }
   }
 }, { timestamps: true });

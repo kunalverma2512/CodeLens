@@ -54,7 +54,11 @@ export const getSessionIdentifier = (req) => {
   return "anon";
 };
 
-const { generateCsrfToken: rawGenerateCsrfToken, doubleCsrfProtection } = doubleCsrf({
+const {
+  invalidCsrfTokenError,
+  generateCsrfToken: rawGenerateCsrfToken,
+  doubleCsrfProtection,
+} = doubleCsrf({
   getSecret: getCsrfSecret,
   getSessionIdentifier,
   cookieName: CSRF_COOKIE_NAME,
@@ -75,6 +79,14 @@ const { generateCsrfToken: rawGenerateCsrfToken, doubleCsrfProtection } = double
 export const generateCsrfToken = (req, res, options) =>
   rawGenerateCsrfToken(req, res, options);
 
+const SAFE_HTTP_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+const verifyCsrfCookiePresent = (csrfCookieValue, csrfHeaderValue) =>
+  typeof csrfCookieValue === "string" &&
+  csrfCookieValue.length > 0 &&
+  typeof csrfHeaderValue === "string" &&
+  csrfHeaderValue.length > 0;
+
 /**
  * Enforces signed Double Submit Cookie CSRF protection on all cookie-based
  * unsafe requests. Pure Authorization Bearer requests with no auth cookies
@@ -88,6 +100,23 @@ export const csrfProtection = (req, res, next) => {
 
   if (hasBearerHeader && !hasAuthCookies) {
     return next();
+  }
+
+  if (!SAFE_HTTP_METHODS.has(req.method)) {
+    if (!req.cookies) {
+      return next(invalidCsrfTokenError);
+    }
+    const prodCsrfCookie = req.cookies["__Host-codelens.csrf"];
+    const devCsrfCookie = req.cookies["codelens.csrf"];
+    const csrfHeader = req.headers?.["x-csrf-token"];
+
+    const hasCookieAndHeader = isProd
+      ? prodCsrfCookie !== undefined && verifyCsrfCookiePresent(prodCsrfCookie, csrfHeader)
+      : devCsrfCookie !== undefined && verifyCsrfCookiePresent(devCsrfCookie, csrfHeader);
+
+    if (!hasCookieAndHeader) {
+      return next(invalidCsrfTokenError);
+    }
   }
 
   return doubleCsrfProtection(req, res, next);
