@@ -480,6 +480,12 @@ class CodeforcesService {
         return { message: "Sync aborted (account disconnected)." };
       }
 
+      if (typeof CodeforcesRepository.clearDashboardSummary === "function") {
+        await CodeforcesRepository.clearDashboardSummary(userId).catch((clearErr) =>
+          console.error("[CF Dashboard Summary Clear Error]", clearErr.message)
+        );
+      }
+
       return { message: "Sync complete." };
     } catch (err) {
       await CodeforcesRepository.updateSyncStatus(userId, "failed", err.message).catch((updateErr) =>

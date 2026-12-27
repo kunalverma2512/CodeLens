@@ -11,6 +11,7 @@ import ApexConversation, {
 import AiService, {
   DASHBOARD_SUMMARY_TTL_MS,
   CONTEXT_REFRESH_MAX_AGE_MS,
+  buildDashboardDataSignature,
   buildGeminiContents,
   isContextStale,
 } from "./service.js";
@@ -433,21 +434,78 @@ describe("Phase 4 — Anti-IDOR 404, Dashboard TTL & ApiResponse", () => {
     assert.deepEqual(seenDeleteFilter._id, { $eq: "507f1f77bcf86cd799439011" });
   });
 
-  it("returns cached dashboard summary when fresh (<24h TTL)", async () => {
+  it("returns cached structured dashboard summary when fresh (<24h TTL) and signature matches", async () => {
+    const cfSyncedAt = new Date("2026-12-27T10:00:00Z");
+    const cachedReport = {
+      headline: "Rating stalled at 1420 because 18 of 23 recent solves were below 1300.",
+      coverageNote: "Codeforces metadata synced.",
+      realityChecks: [
+        {
+          label: "Comfort-zone volume",
+          severity: "warning",
+          evidence: "18 / 23 solves",
+          finding: "78% of your recent accepted problems sit below your current rating band.",
+        },
+      ],
+      blindSpots: [
+        {
+          title: "Dynamic programming decay",
+          metric: "DP · 47d idle",
+          detail: "No accepted dp submission since November 10.",
+          apexPrompt: "Build me a 5-problem dp restart set around 1400-1500.",
+        },
+      ],
+      next7Days: [
+        {
+          step: "Solve five 1400-1500 dp problems without editorials.",
+          target: "5 problems · dp",
+          why: "Rebuilds pattern recall in your oldest decaying core tag.",
+        },
+      ],
+    };
+
+    const dataSignature = buildDashboardDataSignature({
+      hasCodeforces: true,
+      cfSyncedAt,
+      hasGithub: false,
+      ghSyncedAt: null,
+    });
+
     User.findById = () => ({
       select: () => ({
         lean: async () => ({
           name: "Kunal",
+          oauth: {},
           dashboardSummary: {
             content: "Fresh cached summary",
+            structured: cachedReport,
+            dataSignature,
+            connectedPlatforms: { codeforces: true, github: false },
             lastGeneratedAt: new Date(Date.now() - DASHBOARD_SUMMARY_TTL_MS + 60_000),
           },
         }),
       }),
     });
+    CodeforcesProfile.findOne = () => ({
+      select: () => ({
+        lean: async () => ({
+          isVerified: true,
+          handle: "kunal_cf",
+          lastSyncedAt: cfSyncedAt,
+        }),
+      }),
+    });
+    GithubData.findOne = () => ({
+      select: () => ({
+        lean: async () => null,
+      }),
+    });
 
-    const summary = await AiService.getDashboardSummary("user-123");
-    assert.equal(summary, "Fresh cached summary");
+    const result = await AiService.getDashboardSummary("user-123");
+    assert.equal(result.status, "ready");
+    assert.equal(result.cached, true);
+    assert.equal(result.summary, "Fresh cached summary");
+    assert.deepEqual(result.report, cachedReport);
   });
 
   it("ApiResponse.success sets boolean true", () => {

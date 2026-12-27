@@ -4,6 +4,8 @@ import { csrfProtection } from "../../middlewares/csrfProtection.js";
 import AiController from "./controller.js";
 import {
   aiInsightLimiter,
+  dashboardSummaryLimiter,
+  dashboardSummaryRefreshLimiter,
   apexCreateConvLimiter,
   apexChatLimiter,
 } from "../../middlewares/rateLimiter.js";
@@ -25,9 +27,21 @@ router.get("/insight/stream", aiInsightLimiter, AiController.streamInsight);
 
 /**
  * GET /api/ai/dashboard-summary
- * Fetches the cached dashboard summary (24h TTL) or generates a new one.
+ * Fetches the cached structured reality briefing (24h TTL, invalidated on sync)
+ * or generates a new one. Returns status "unlinked" without calling Gemini if
+ * neither Codeforces nor GitHub is connected.
  */
-router.get("/dashboard-summary", AiController.getDashboardSummary);
+router.get("/dashboard-summary", dashboardSummaryLimiter, AiController.getDashboardSummary);
+
+/**
+ * POST /api/ai/dashboard-summary/refresh
+ * Forces a fresh reality briefing generation (rate-limited).
+ */
+router.post(
+  "/dashboard-summary/refresh",
+  dashboardSummaryRefreshLimiter,
+  AiController.refreshDashboardSummary
+);
 
 // ── APEX Conversation routes ───────────────────────────────────────────────────
 

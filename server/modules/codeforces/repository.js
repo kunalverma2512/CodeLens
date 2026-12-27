@@ -182,6 +182,17 @@ class CodeforcesRepository {
 
   // ── User handles ──────────────────────────────────────────────────────────
 
+  static async clearDashboardSummary(userId) {
+    return User.findByIdAndUpdate(userId, {
+      $set: {
+        "dashboardSummary.content": null,
+        "dashboardSummary.structured": null,
+        "dashboardSummary.dataSignature": null,
+        "dashboardSummary.lastGeneratedAt": null,
+      },
+    });
+  }
+
   static async setUserCodeforcesHandle(userId, handle) {
     if (typeof handle !== "string") {
       throw new ApiError(400, "Invalid Codeforces handle.");
@@ -192,6 +203,8 @@ class CodeforcesRepository {
         $set: {
           "handles.codeforces": String(handle).toLowerCase(),
           "dashboardSummary.content": null,
+          "dashboardSummary.structured": null,
+          "dashboardSummary.dataSignature": null,
           "dashboardSummary.lastGeneratedAt": null,
         },
       },
@@ -206,6 +219,8 @@ class CodeforcesRepository {
         $unset: { "handles.codeforces": "" },
         $set: {
           "dashboardSummary.content": null,
+          "dashboardSummary.structured": null,
+          "dashboardSummary.dataSignature": null,
           "dashboardSummary.lastGeneratedAt": null,
         },
       },

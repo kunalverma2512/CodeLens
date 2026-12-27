@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, isValidElement, Children } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 // eslint-disable-next-line no-unused-vars -- used via <motion.div> JSX member syntax
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -473,6 +474,10 @@ function EmptyChatState({ onNewConversation, onStarterPrompt, isCreating }) {
 // ─── Main Page Component ───────────────────────────────────────────────────────
 
 export default function ApexWorkspacePage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const initialPromptHandledRef = useRef(false);
+
   // — Sidebar state —
   const [sidebarOpen, setSidebarOpen] = useState(
     () => typeof window !== "undefined" && window.innerWidth >= 768
@@ -675,7 +680,7 @@ export default function ApexWorkspacePage() {
     }
   };
 
-  const handleNewConversation = async (initialPrompt = null) => {
+  const handleNewConversation = useCallback(async (initialPrompt = null) => {
     if (isCreating) return;
     abortActiveStream();
     setIsCreating(true);
@@ -701,7 +706,19 @@ export default function ApexWorkspacePage() {
     } finally {
       setIsCreating(false);
     }
-  };
+  }, [abortActiveStream, isCreating, startStreamingMessage]);
+
+  // Seed a new conversation automatically when deep-linked from Command Center blind spots
+  useEffect(() => {
+    const seededPrompt = location.state?.initialPrompt;
+    if (initialPromptHandledRef.current) return;
+    if (typeof seededPrompt !== "string" || !seededPrompt.trim()) return;
+
+    initialPromptHandledRef.current = true;
+    const promptText = seededPrompt.trim();
+    navigate(location.pathname, { replace: true, state: null });
+    handleNewConversation(promptText);
+  }, [location.pathname, location.state, navigate, handleNewConversation]);
 
   const handleDeleteConversation = async (id) => {
     if (activeConvId === id) {

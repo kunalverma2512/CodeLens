@@ -208,8 +208,16 @@ export default function DashboardPage() {
           </div>
         </header>
 
-        {/* AI Executive Briefing */}
-        <DashboardExecutiveSummary />
+        {/* AI Executive Briefing / Signal Calibration Plate */}
+        <DashboardExecutiveSummary
+          cfConnected={cfConnected}
+          ghConnected={ghConnected}
+          cfLoading={cfLoading}
+          ghLoading={ghLoading}
+          cfHandle={cfData?.handle || null}
+          ghUsername={user?.oauth?.github?.username || ghData?.profile?.login || null}
+          onConnectCodeforces={() => setModalOpen(true)}
+        />
 
         {/* Platform Telemetry Ledger + Living Vital Pulse Strip */}
         <section aria-label="Platform telemetry" className="space-y-6">
@@ -612,8 +620,8 @@ export default function DashboardPage() {
         {/* Upcoming Contests Widget */}
         <UpcomingContestsWidget />
 
-        {/* Connect Banner — only shown if CF is not connected */}
-        {!cfLoading && !cfConnected && (
+        {/* Connect Banner — only shown when one platform is already active and CF is still missing */}
+        {anyConnected && !cfLoading && !cfConnected && (
           <ConnectBanner onConnect={() => setModalOpen(true)} />
         )}
       </div>

@@ -7,13 +7,43 @@ import ApiError from "../../utils/ApiError.js";
 import ApexConversation, { buildSanitizedGeminiHistory } from "../../models/ApexConversation.js";
 import { compileUserContext, sanitizeTelemetryText } from "../../utils/apexContextCompiler.js";
 import { OBJECT_ID_REGEX } from "./validation.js";
+import { HUMANIZED_VOICE_RULES } from "./prompts/voiceRules.js";
+import {
+  TELEMETRY_REPORT_RESPONSE_SCHEMA,
+  telemetryReportSchema,
+  buildTelemetryReportPrompt,
+  parseTelemetryReport,
+  reportToPlainText,
+} from "./prompts/telemetryReport.js";
 
 export const DASHBOARD_SUMMARY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const CONTEXT_REFRESH_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6 hours
 export const MAX_CONVERSATION_MESSAGES = 200;
 const GEMINI_HISTORY_LIMIT = 20;
+const getGeminiModel = () => process.env.GEMINI_MODEL || "gemini-2.5-flash";
+
+// Per-user single-flight map to prevent duplicate Gemini billing on concurrent cache misses
+const inFlightDashboardSummaries = new Map();
 
 export { buildSanitizedGeminiHistory };
+
+/**
+ * Deterministic signature representing which platforms are connected and when
+ * each was last synced. Any connect, disconnect, or sync changes this string
+ * and automatically invalidates cached Command Center briefings.
+ */
+export function buildDashboardDataSignature({
+  hasCodeforces = false,
+  cfSyncedAt = null,
+  hasGithub = false,
+  ghSyncedAt = null,
+} = {}) {
+  const cfMs = hasCodeforces && cfSyncedAt ? new Date(cfSyncedAt).getTime() : NaN;
+  const ghMs = hasGithub && ghSyncedAt ? new Date(ghSyncedAt).getTime() : NaN;
+  const cfPart = hasCodeforces ? (Number.isFinite(cfMs) ? String(cfMs) : "linked") : "off";
+  const ghPart = hasGithub ? (Number.isFinite(ghMs) ? String(ghMs) : "linked") : "off";
+  return `cf:${cfPart}|gh:${ghPart}`;
+}
 
 // ── Gemini client (lazy initialization so tests can import cleanly) ───────────
 let aiClient = null;
@@ -205,7 +235,7 @@ Write the insight now:
 `.trim();
 };
 
-const buildApexSystemPrompt = (contextPromptBlock) => `
+export const buildApexSystemPrompt = (contextPromptBlock) => `
 You are APEX — an advanced AI career intelligence embedded inside CodeLens, a developer analytics platform.
 
 Your role is to serve as a brutally honest, deeply technical, and highly personalized advisor.
@@ -238,6 +268,8 @@ RULES:
 - Keep responses focused and structured. Avoid walls of text.
 - Do NOT use excessive bullet points for conversational responses. Use prose.
 - You remember everything said in this conversation — refer back to earlier context naturally.
+
+${HUMANIZED_VOICE_RULES}
 
 ${contextPromptBlock}
 
@@ -332,7 +364,7 @@ class AiService {
 
     try {
       const result = await getAiClient().models.generateContent({
-        model: "gemini-2.5-flash",
+        model: getGeminiModel(),
         contents: prompt,
         config: { maxOutputTokens: 1024 },
       });
@@ -386,53 +418,183 @@ class AiService {
   }
 
   /**
-   * Fetches the cached dashboard summary (24h TTL) or generates a new one.
+   * Internal Gemini caller for the structured telemetry briefing.
+   * Exposed as a named static method for clean unit testing without network calls.
    */
-  static async getDashboardSummary(userId) {
-    const user = await User.findById(userId).select("name email dashboardSummary").lean();
+  static async _generateTelemetryRaw(prompt) {
+    const result = await getAiClient().models.generateContent({
+      model: getGeminiModel(),
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: TELEMETRY_REPORT_RESPONSE_SCHEMA,
+        temperature: 0.4,
+        maxOutputTokens: 2048,
+      },
+    });
+    return result.text;
+  }
+
+  /**
+   * Fetches the cached structured Command Center reality briefing (24h TTL,
+   * automatically invalidated whenever platform connections or sync timestamps change)
+   * or generates a new one from the full apexContextCompiler telemetry block.
+   *
+   * Never calls Gemini when neither Codeforces nor GitHub is connected.
+   */
+  static async getDashboardSummary(userId, { forceRefresh = false } = {}) {
+    const [user, cfMeta, ghMeta] = await Promise.all([
+      User.findById(userId).select("name email oauth.github.id dashboardSummary").lean(),
+      CodeforcesProfile.findOne({ user: userId })
+        .select("isVerified handle lastSyncedAt updatedAt")
+        .lean(),
+      GithubData.findOne({ userId }).select("lastSyncedAt updatedAt").lean(),
+    ]);
     if (!user) throw new ApiError(401, "User not found.");
 
+    const hasCodeforces = Boolean(cfMeta?.isVerified);
+    const hasGithub = Boolean(user.oauth?.github?.id || ghMeta?.lastSyncedAt);
+    const connectedPlatforms = { codeforces: hasCodeforces, github: hasGithub };
+
+    const cfSyncedDate = cfMeta?.lastSyncedAt || cfMeta?.updatedAt || null;
+    const ghSyncedDate = ghMeta?.lastSyncedAt || ghMeta?.updatedAt || null;
+    const syncedAt = {
+      codeforces: hasCodeforces && cfSyncedDate ? new Date(cfSyncedDate).toISOString() : null,
+      github: hasGithub && ghSyncedDate ? new Date(ghSyncedDate).toISOString() : null,
+    };
+
+    // 0-platform guard: never spend Gemini quota on an empty unlinked account
+    if (!hasCodeforces && !hasGithub) {
+      return {
+        status: "unlinked",
+        summary: null,
+        report: null,
+        connectedPlatforms,
+        generatedAt: null,
+        cached: false,
+        syncedAt,
+      };
+    }
+
+    const dataSignature = buildDashboardDataSignature({
+      hasCodeforces,
+      cfSyncedAt: cfSyncedDate,
+      hasGithub,
+      ghSyncedAt: ghSyncedDate,
+    });
+
+    const cachedStructuredRaw = user.dashboardSummary?.structured;
+    const cachedStructuredResult = cachedStructuredRaw
+      ? telemetryReportSchema.safeParse(cachedStructuredRaw)
+      : null;
     const cachedContent = user.dashboardSummary?.content;
+    const cachedSignature = user.dashboardSummary?.dataSignature;
     const cachedAtMs = user.dashboardSummary?.lastGeneratedAt
       ? new Date(user.dashboardSummary.lastGeneratedAt).getTime()
       : NaN;
 
     if (
-      cachedContent &&
+      !forceRefresh &&
+      cachedStructuredResult?.success &&
+      cachedSignature === dataSignature &&
       Number.isFinite(cachedAtMs) &&
       Date.now() - cachedAtMs < DASHBOARD_SUMMARY_TTL_MS
     ) {
-      return cachedContent;
+      const report = cachedStructuredResult.data;
+      return {
+        status: "ready",
+        summary: cachedContent || reportToPlainText(report),
+        report,
+        connectedPlatforms: user.dashboardSummary?.connectedPlatforms || connectedPlatforms,
+        generatedAt: new Date(cachedAtMs).toISOString(),
+        cached: true,
+        syncedAt,
+      };
     }
 
-    const [cfProfile, recentContests, githubData] = await Promise.all([
-      CodeforcesProfile.findOne({ user: userId, isVerified: true }).lean(),
-      CodeforcesRatingHistory.find({ user: userId })
-        .sort({ ratingUpdateTimeSeconds: -1 })
-        .limit(5)
-        .lean(),
-      GithubData.findOne({ userId }).lean(),
-    ]);
+    // Single-flight deduplication so parallel dashboard loads only bill Gemini once
+    const flightKey = String(userId);
+    if (inFlightDashboardSummaries.has(flightKey)) {
+      return inFlightDashboardSummaries.get(flightKey);
+    }
 
-    const prompt = buildPrompt({ profile: cfProfile, recentContests, githubData, name: user.name });
+    const task = (async () => {
+      const { raw, promptBlock } = await compileUserContext(userId);
+      const effectivePlatforms = {
+        codeforces: Boolean(raw?.codeforces),
+        github: Boolean(raw?.github),
+      };
 
-    const result = await getAiClient().models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: prompt,
-      config: { maxOutputTokens: 1024 },
-    });
+      // Linked but initial sync hasn't produced data yet (avoid hallucinating over empty data)
+      if (!effectivePlatforms.codeforces && !effectivePlatforms.github) {
+        return {
+          status: "syncing",
+          summary: null,
+          report: null,
+          connectedPlatforms,
+          generatedAt: null,
+          cached: false,
+          syncedAt,
+        };
+      }
 
-    const text = result.text?.trim();
-    if (!text) throw new ApiError(500, "Failed to generate AI summary.");
+      const prompt = buildTelemetryReportPrompt({
+        contextPromptBlock: promptBlock,
+        connectedPlatforms: effectivePlatforms,
+      });
 
-    await User.findByIdAndUpdate(userId, {
-      $set: {
-        "dashboardSummary.content": text,
-        "dashboardSummary.lastGeneratedAt": new Date(),
-      },
-    });
+      const rawOutput = await AiService._generateTelemetryRaw(prompt);
+      const report = parseTelemetryReport(rawOutput);
+      if (!report) {
+        throw new ApiError(502, "Failed to synthesize telemetry report. Please try again.");
+      }
 
-    return text;
+      const summaryText = reportToPlainText(report);
+      const now = new Date();
+
+      const updatedSignature = buildDashboardDataSignature({
+        hasCodeforces: effectivePlatforms.codeforces,
+        cfSyncedAt: raw?.codeforces?.lastSyncedAt || cfSyncedDate,
+        hasGithub: effectivePlatforms.github,
+        ghSyncedAt: raw?.github?.lastSyncedAt || ghSyncedDate,
+      });
+
+      await User.findByIdAndUpdate(userId, {
+        $set: {
+          "dashboardSummary.content": summaryText,
+          "dashboardSummary.structured": report,
+          "dashboardSummary.dataSignature": updatedSignature,
+          "dashboardSummary.connectedPlatforms": effectivePlatforms,
+          "dashboardSummary.lastGeneratedAt": now,
+        },
+      });
+
+      return {
+        status: "ready",
+        summary: summaryText,
+        report,
+        connectedPlatforms: effectivePlatforms,
+        generatedAt: now.toISOString(),
+        cached: false,
+        syncedAt: {
+          codeforces:
+            effectivePlatforms.codeforces && (raw?.codeforces?.lastSyncedAt || cfSyncedDate)
+              ? new Date(raw?.codeforces?.lastSyncedAt || cfSyncedDate).toISOString()
+              : null,
+          github:
+            effectivePlatforms.github && (raw?.github?.lastSyncedAt || ghSyncedDate)
+              ? new Date(raw?.github?.lastSyncedAt || ghSyncedDate).toISOString()
+              : null,
+        },
+      };
+    })();
+
+    inFlightDashboardSummaries.set(flightKey, task);
+    try {
+      return await task;
+    } finally {
+      inFlightDashboardSummaries.delete(flightKey);
+    }
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -588,7 +750,7 @@ class AiService {
       );
 
       const result = await getAiClient().models.generateContentStream({
-        model: "gemini-2.5-flash",
+        model: getGeminiModel(),
         config: {
           systemInstruction: systemPrompt,
           maxOutputTokens: 2048,

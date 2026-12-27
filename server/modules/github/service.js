@@ -471,7 +471,12 @@ class GitHubService {
         { upsert: true, new: true }
       );
       await User.findByIdAndUpdate(userId, {
-        $set: { "dashboardSummary.content": null, "dashboardSummary.lastGeneratedAt": null }
+        $set: {
+          "dashboardSummary.content": null,
+          "dashboardSummary.structured": null,
+          "dashboardSummary.dataSignature": null,
+          "dashboardSummary.lastGeneratedAt": null,
+        }
       });
       return {
         ...data,
@@ -543,7 +548,12 @@ class GitHubService {
     await Promise.all([
       User.findByIdAndUpdate(userId, {
         $unset: { "oauth.github": "", "handles.github": "" },
-        $set: { "dashboardSummary.content": null, "dashboardSummary.lastGeneratedAt": null },
+        $set: {
+          "dashboardSummary.content": null,
+          "dashboardSummary.structured": null,
+          "dashboardSummary.dataSignature": null,
+          "dashboardSummary.lastGeneratedAt": null,
+        },
       }),
       GithubData.deleteOne({ userId }),
     ]);
