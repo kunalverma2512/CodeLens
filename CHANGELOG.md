@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0](https://github.com/kunalverma2512/CodeLens/compare/v1.0.0...v1.1.0) (2026-12-27)
+
+
+### Features
+
+* **ui:** redesign frontend with 0px Swiss architecture, living surface plates, and unified brand system ([c6dcd72](https://github.com/kunalverma2512/CodeLens/commit/c6dcd72fa146526f2825cef7a4d42f53832a816c))
+* **ui:** redesign frontend with 0px Swiss architecture, living surface plates, and unified brand system ([50aa342](https://github.com/kunalverma2512/CodeLens/commit/50aa342d705e213654b7c5d975f535aaa88e84f1))
+
 ## 1.0.0 (2026-12-21)
 
 
