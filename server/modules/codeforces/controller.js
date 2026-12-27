@@ -118,6 +118,19 @@ class CodeforcesController {
       next(err);
     }
   }
+
+  /**
+   * GET /api/codeforces/analytics
+   * Tag decay, 30-day consistency classification, and contest-vs-practice split.
+   */
+  static async getAnalytics(req, res, next) {
+    try {
+      const analytics = await CodeforcesService.getAnalytics(req.user._id);
+      res.status(200).json(ApiResponse.success("Codeforces analytics fetched.", analytics));
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 
 export default CodeforcesController;

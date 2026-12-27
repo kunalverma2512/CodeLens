@@ -10,6 +10,8 @@ import UserRepository from "./repository.js";
 import ApiError from "../../utils/ApiError.js";
 import withTransaction from "../../utils/withTransaction.js";
 
+const MAX_GOALS_PER_USER = 20;
+
 class UserService {
   static async getProfile(userId) {
     const user = await UserRepository.findById(userId);
@@ -92,6 +94,65 @@ class UserService {
       }
       return user;
     });
+  }
+
+  // ── Goals CRUD ────────────────────────────────────────────────────────────
+
+  static async getGoals(userId) {
+    const goals = await UserRepository.getGoals(userId);
+    if (!goals) {
+      throw new ApiError(404, "User not found", "USER_NOT_FOUND");
+    }
+    return goals;
+  }
+
+  static async createGoal(userId, goalData) {
+    const existing = await UserRepository.getGoals(userId);
+    if (!existing) {
+      throw new ApiError(404, "User not found", "USER_NOT_FOUND");
+    }
+    if (existing.length >= MAX_GOALS_PER_USER) {
+      throw new ApiError(
+        400,
+        `You can keep up to ${MAX_GOALS_PER_USER} active goals. Remove one before adding another.`,
+        "MAX_GOALS_REACHED"
+      );
+    }
+
+    const payload = {
+      title: goalData.title,
+      type: goalData.type || "general",
+      ...(goalData.target !== undefined ? { target: goalData.target } : {}),
+      progress: goalData.progress ?? 0,
+      ...(goalData.deadline ? { deadline: new Date(goalData.deadline) } : {}),
+    };
+
+    const goals = await UserRepository.addGoal(userId, payload);
+    if (!goals) {
+      throw new ApiError(404, "User not found", "USER_NOT_FOUND");
+    }
+    return goals;
+  }
+
+  static async updateGoal(userId, goalId, fields) {
+    const normalized = { ...fields };
+    if (fields.deadline !== undefined) {
+      normalized.deadline = fields.deadline ? new Date(fields.deadline) : null;
+    }
+
+    const goals = await UserRepository.updateGoal(userId, goalId, normalized);
+    if (!goals) {
+      throw new ApiError(404, "Goal not found", "GOAL_NOT_FOUND");
+    }
+    return goals;
+  }
+
+  static async deleteGoal(userId, goalId) {
+    const goals = await UserRepository.deleteGoal(userId, goalId);
+    if (!goals) {
+      throw new ApiError(404, "Goal not found", "GOAL_NOT_FOUND");
+    }
+    return goals;
   }
 }
 

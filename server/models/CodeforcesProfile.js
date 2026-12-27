@@ -64,6 +64,7 @@ const CodeforcesProfileSchema = new mongoose.Schema(
 
       // Problems solved by difficulty rating bucket
       byRating: {
+        "under800": { type: Number, default: 0 },
         "800":  { type: Number, default: 0 },
         "900":  { type: Number, default: 0 },
         "1000": { type: Number, default: 0 },
@@ -111,12 +112,20 @@ const CodeforcesProfileSchema = new mongoose.Schema(
       // Activity heatmap: { 'YYYY-MM-DD': submissionCount }
       dailyActivity: { type: Map, of: Number, default: {} },
 
+      // Contest vs practice breakdown (unique problems solved by participantType)
+      contestVsPractice: {
+        contestSolved: { type: Number, default: 0 },
+        practiceSolved: { type: Number, default: 0 },
+        virtualSolved: { type: Number, default: 0 },
+      },
+
       // Current and longest streaks (days with at least 1 submission)
       currentStreak: { type: Number, default: 0 },
       longestStreak: { type: Number, default: 0 },
     },
 
     // ─── Last Sync Metadata ──────────────────────────────────────────
+    lastSubmissionId: { type: Number, default: null },
     lastSyncedAt: { type: Date, default: null },
     syncStartedAt: { type: Date, default: null },
     syncStatus: {

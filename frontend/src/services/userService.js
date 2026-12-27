@@ -14,3 +14,23 @@ export const deleteAccount = async () => {
   const response = await api.delete("/user/profile");
   return response.data;
 };
+
+export const getGoals = async () => {
+  const response = await api.get("/user/goals");
+  return response.data;
+};
+
+export const createGoal = async (goal) => {
+  const response = await api.post("/user/goals", goal);
+  return response.data;
+};
+
+export const updateGoal = async (goalId, fields) => {
+  const response = await api.patch(`/user/goals/${encodeURIComponent(goalId)}`, fields);
+  return response.data;
+};
+
+export const deleteGoal = async (goalId) => {
+  const response = await api.delete(`/user/goals/${encodeURIComponent(goalId)}`);
+  return response.data;
+};

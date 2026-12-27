@@ -38,6 +38,9 @@ router.get("/submissions", CodeforcesController.getRecentSubmissions);
 // Lightweight summary for dashboard widget
 router.get("/dashboard", CodeforcesController.getDashboardSummary);
 
+// Deep analytics (tag decay, consistency, contest vs practice)
+router.get("/analytics", CodeforcesController.getAnalytics);
+
 // Manual sync trigger
 router.post("/refresh", cfRefreshLimiter, CodeforcesController.refreshData);
 

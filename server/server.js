@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import app from "./app.js";
 import connectDB from "./config/db.js";
 import { startContestSyncJob } from "./jobs/contestSync.js";
+import { startContestReminderJob } from "./jobs/contestReminderJob.js";
 import logger from "./utils/logger.js";
 
 const PORT = process.env.PORT || 5000;
@@ -12,6 +13,7 @@ const startServer = async () => {
   await connectDB();
 
   const contestSyncHandle = await startContestSyncJob();
+  const reminderJobHandle = await startContestReminderJob();
 
   const server = app.listen(PORT, () => {
     logger.info({ port: PORT, env: process.env.NODE_ENV }, "Server started");
@@ -40,6 +42,9 @@ const startServer = async () => {
     try {
       if (contestSyncHandle?.stop) {
         await contestSyncHandle.stop();
+      }
+      if (reminderJobHandle?.stop) {
+        await reminderJobHandle.stop();
       }
 
       await new Promise((resolve, reject) => {

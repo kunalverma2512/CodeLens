@@ -42,6 +42,42 @@ class UserController {
       next(error);
     }
   }
+
+  static async getGoals(req, res, next) {
+    try {
+      const goals = await UserService.getGoals(req.user._id);
+      return res.status(200).json(ApiResponse.success("Goals retrieved successfully", { goals }));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async createGoal(req, res, next) {
+    try {
+      const goals = await UserService.createGoal(req.user._id, req.body);
+      return res.status(201).json(ApiResponse.success("Goal created successfully", { goals }));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async updateGoal(req, res, next) {
+    try {
+      const goals = await UserService.updateGoal(req.user._id, req.params.goalId, req.body);
+      return res.status(200).json(ApiResponse.success("Goal updated successfully", { goals }));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async deleteGoal(req, res, next) {
+    try {
+      const goals = await UserService.deleteGoal(req.user._id, req.params.goalId);
+      return res.status(200).json(ApiResponse.success("Goal deleted successfully", { goals }));
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export default UserController;

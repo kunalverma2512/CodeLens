@@ -23,6 +23,12 @@ export const validateConversationId = (req, res, next) => {
   next();
 };
 
+export const pinConversationSchema = z.object({
+  pinned: z.boolean({
+    error: "pinned must be a boolean value.",
+  }),
+});
+
 export const validateSendMessage = (req, res, next) => {
   const result = sendMessageSchema.safeParse(req.body ?? {});
   if (!result.success) {
@@ -33,6 +39,19 @@ export const validateSendMessage = (req, res, next) => {
         field: issue.path.join("."),
         message: issue.message,
       })),
+    });
+  }
+  req.body = result.data;
+  next();
+};
+
+export const validatePinConversation = (req, res, next) => {
+  const result = pinConversationSchema.safeParse(req.body ?? {});
+  if (!result.success) {
+    return res.status(400).json({
+      success: false,
+      code: "VALIDATION_ERROR",
+      message: result.error.issues[0]?.message || "Validation error",
     });
   }
   req.body = result.data;

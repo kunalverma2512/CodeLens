@@ -8,9 +8,14 @@ import {
   cfGetUserRating,
   cfGetUserStatus,
 } from "../../utils/codeforcesApi.js";
+import {
+  analyzeCodeforcesTags,
+  classifyConsistency,
+} from "../../utils/apexContextCompiler.js";
 
 const DAY_MS = 86_400_000;
 const STATUS_PAGE_SIZE = 5000;
+const STATUS_INCREMENTAL_PAGE_SIZE = 500;
 const STATUS_MAX_PAGES = 5; // Up to 25,000 submissions
 const SYNC_STALE_MS = 10 * 60 * 1000;
 
@@ -117,6 +122,9 @@ const computeStats = (submissions) => {
     byVerdict: {},
     byLanguage: [],
     solvedSet: new Set(),
+    contestSolvedSet: new Set(),
+    practiceSolvedSet: new Set(),
+    virtualSolvedSet: new Set(),
   };
 
   for (const sub of submissions) {
@@ -151,13 +159,15 @@ const computeStats = (submissions) => {
       if (!stats.solvedSet.has(key)) {
         stats.solvedSet.add(key);
 
-        // By difficulty rating
+        // By difficulty rating (bucket <800 explicitly instead of letting Mongoose drop it)
         const r = p.rating;
-        if (r) {
+        if (Number.isFinite(r) && r > 0) {
           const bucket =
-            r >= 2500
-              ? "2500plus"
-              : String(Math.floor(r / 100) * 100);
+            r < 800
+              ? "under800"
+              : r >= 2500
+                ? "2500plus"
+                : String(Math.floor(r / 100) * 100);
           stats.byRating[bucket] = (stats.byRating[bucket] || 0) + 1;
         } else {
           stats.byRating["unrated"] = (stats.byRating["unrated"] || 0) + 1;
@@ -171,6 +181,12 @@ const computeStats = (submissions) => {
           }
         }
       }
+
+      // Contest vs practice breakdown (independent unique problem sets per mode)
+      const pType = sub.author?.participantType;
+      if (pType === "CONTESTANT") stats.contestSolvedSet.add(key);
+      else if (pType === "PRACTICE") stats.practiceSolvedSet.add(key);
+      else if (pType === "VIRTUAL") stats.virtualSolvedSet.add(key);
     }
   }
 
@@ -179,25 +195,58 @@ const computeStats = (submissions) => {
     .map(([name, count]) => ({ name, count }));
 
   const totalSolved = stats.solvedSet.size;
+  const contestVsPractice = {
+    contestSolved: stats.contestSolvedSet.size,
+    practiceSolved: stats.practiceSolvedSet.size,
+    virtualSolved: stats.virtualSolvedSet.size,
+  };
   const successRate =
     stats.totalSubmissions > 0
       ? Math.round((stats.acceptedSubmissions / stats.totalSubmissions) * 100)
       : 0;
 
   delete stats.solvedSet;
-  return { ...stats, totalSolved, successRate };
+  delete stats.contestSolvedSet;
+  delete stats.practiceSolvedSet;
+  delete stats.virtualSolvedSet;
+  return { ...stats, totalSolved, successRate, contestVsPractice };
 };
 
-const fetchAllSubmissions = async (handle) => {
-  const all = [];
+/**
+ * Fetches only submissions newer than `lastSubmissionId` when available,
+ * falling back to full history pagination on initial sync or handle switch.
+ */
+export const fetchIncrementalSubmissions = async (
+  handle,
+  lastSubmissionId = null,
+  fetchStatusFn = cfGetUserStatus
+) => {
+  const isIncremental = Number.isFinite(lastSubmissionId) && lastSubmissionId > 0;
+  const pageSize = isIncremental ? STATUS_INCREMENTAL_PAGE_SIZE : STATUS_PAGE_SIZE;
+  const collected = [];
+
   for (let page = 0; page < STATUS_MAX_PAGES; page++) {
-    const from = page * STATUS_PAGE_SIZE + 1;
-    const batch = await cfGetUserStatus(handle, from, STATUS_PAGE_SIZE);
+    const from = page * pageSize + 1;
+    const batch = await fetchStatusFn(handle, from, pageSize);
     if (!Array.isArray(batch) || batch.length === 0) break;
-    all.push(...batch);
-    if (batch.length < STATUS_PAGE_SIZE) break;
+
+    if (isIncremental) {
+      let reachedKnown = false;
+      for (const sub of batch) {
+        if (Number.isFinite(sub?.id) && sub.id <= lastSubmissionId) {
+          reachedKnown = true;
+          continue;
+        }
+        collected.push(sub);
+      }
+      if (reachedKnown || batch.length < pageSize) break;
+    } else {
+      collected.push(...batch);
+      if (batch.length < pageSize) break;
+    }
   }
-  return all;
+
+  return { submissions: collected, isIncremental };
 };
 
 // ── Service Class ─────────────────────────────────────────────────────────────
@@ -341,6 +390,7 @@ class CodeforcesService {
         verificationExpiry: null,
         syncStatus: "idle",
         syncError: null,
+        ...(isSwitchingHandle ? { lastSubmissionId: null } : {}),
       });
     } catch (err) {
       if (err?.code === 11000) {
@@ -396,7 +446,10 @@ class CodeforcesService {
       }
 
       const ratingHistory = await cfGetUserRating(targetHandle);
-      const submissions = await fetchAllSubmissions(targetHandle);
+      const { submissions: fetchedSubmissions, isIncremental } = await fetchIncrementalSubmissions(
+        targetHandle,
+        lockedProfile.lastSubmissionId
+      );
 
       // Abort writes if the user disconnected while CF API calls were in flight
       const stillVerified = await CodeforcesRepository.findVerifiedProfileByUserId(userId);
@@ -404,22 +457,11 @@ class CodeforcesService {
         return { message: "Sync aborted (account disconnected)." };
       }
 
-      // 2. Compute stats & activity
-      const safeSubmissions = Array.isArray(submissions) ? submissions : [];
+      const safeFetched = Array.isArray(fetchedSubmissions) ? fetchedSubmissions : [];
       const safeRatingHistory = Array.isArray(ratingHistory) ? ratingHistory : [];
-      const stats = computeStats(safeSubmissions);
-      const activityData = computeActivityData(safeSubmissions);
 
-      // 3. Contest participation stats
-      stats.contestsParticipated = safeRatingHistory.length;
-      if (safeRatingHistory.length > 0) {
-        const ranks = safeRatingHistory.map((r) => r.rank).filter(Boolean);
-        stats.bestRank = ranks.length ? Math.min(...ranks) : null;
-        stats.worstRank = ranks.length ? Math.max(...ranks) : null;
-      }
-
-      // 4. Persist submissions (batched upsert with $set so updated verdicts persist)
-      const submissionDocs = safeSubmissions
+      // 2. Persist only newly fetched submissions (batched upsert so updated verdicts persist)
+      const submissionDocs = safeFetched
         .filter((sub) => Number.isFinite(sub?.id) && Number.isFinite(sub?.creationTimeSeconds))
         .map((sub) => ({
           user: userId,
@@ -445,7 +487,36 @@ class CodeforcesService {
             : undefined,
         }));
 
-      await CodeforcesRepository.bulkUpsertSubmissions(submissionDocs);
+      if (submissionDocs.length > 0) {
+        await CodeforcesRepository.bulkUpsertSubmissions(submissionDocs);
+      }
+
+      // Compute stats from full stored history when syncing incrementally
+      let statsSubmissions = safeFetched;
+      if (isIncremental && typeof CodeforcesRepository.getSubmissionsForStats === "function") {
+        const storedSubs = await CodeforcesRepository.getSubmissionsForStats(userId);
+        if (Array.isArray(storedSubs) && storedSubs.length > 0) {
+          statsSubmissions = storedSubs;
+        }
+      }
+
+      const maxNewSubId = submissionDocs.reduce(
+        (max, doc) => (doc.submissionId > max ? doc.submissionId : max),
+        Number.isFinite(lockedProfile.lastSubmissionId) ? lockedProfile.lastSubmissionId : 0
+      );
+      const nextLastSubmissionId = maxNewSubId > 0 ? maxNewSubId : lockedProfile.lastSubmissionId || null;
+
+      // 3. Compute stats & activity
+      const stats = computeStats(statsSubmissions);
+      const activityData = computeActivityData(statsSubmissions);
+
+      // 4. Contest participation stats
+      stats.contestsParticipated = safeRatingHistory.length;
+      if (safeRatingHistory.length > 0) {
+        const ranks = safeRatingHistory.map((r) => r.rank).filter(Boolean);
+        stats.bestRank = ranks.length ? Math.min(...ranks) : null;
+        stats.worstRank = ranks.length ? Math.max(...ranks) : null;
+      }
 
       // 5. Persist rating history (batched upsert with $set so re-rated contests persist)
       const canonicalHandle = cfUser.handle.toLowerCase();
@@ -491,6 +562,7 @@ class CodeforcesService {
         syncStatus: "success",
         syncError: null,
         syncStartedAt: null,
+        lastSubmissionId: nextLastSubmissionId,
         lastSyncedAt: new Date(),
       });
 
@@ -646,6 +718,38 @@ class CodeforcesService {
       lastSyncedAt: profile.lastSyncedAt,
       syncStatus: profile.syncStatus,
       avatar: profile.avatar,
+    };
+  }
+
+  /**
+   * Exposes richer Codeforces analytics (tag decay, 30-day consistency,
+   * contest-vs-practice split) previously locked inside APEX prompts.
+   */
+  static async getAnalytics(userId) {
+    const profile = await CodeforcesRepository.findVerifiedProfileByUserId(userId);
+    if (!profile) {
+      return { connected: false };
+    }
+
+    const lastSolvedByTag =
+      typeof CodeforcesRepository.getTagLastSolvedMap === "function"
+        ? await CodeforcesRepository.getTagLastSolvedMap(profile.user || userId)
+        : {};
+    const dailyActivity = toPlainObject(profile.stats?.dailyActivity);
+
+    return {
+      connected: true,
+      handle: profile.handle,
+      tagDecay: analyzeCodeforcesTags(profile.stats?.byTag, lastSolvedByTag),
+      consistencyType: classifyConsistency(dailyActivity),
+      contestVsPractice: profile.stats?.contestVsPractice || {
+        contestSolved: 0,
+        practiceSolved: 0,
+        virtualSolved: 0,
+      },
+      currentStreak: computeCurrentStreakFromDailyActivity(dailyActivity),
+      longestStreak: profile.stats?.longestStreak || 0,
+      lastSyncedAt: profile.lastSyncedAt || null,
     };
   }
 
