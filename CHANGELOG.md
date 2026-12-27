@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0](https://github.com/kunalverma2512/CodeLens/compare/v1.2.1...v1.3.0) (2026-12-27)
+
+
+### Features
+
+* **server:** add contest reminder emails, incremental CF sync, goals CRUD, and pin support ([47a82c3](https://github.com/kunalverma2512/CodeLens/commit/47a82c3c66ea70c7836fc2ef25f5d402e65b4891))
+* **server:** add contest reminder emails, incremental CF sync, goals CRUD, and pin support ([0522060](https://github.com/kunalverma2512/CodeLens/commit/0522060ff1828fce39cf39378c3563c914782fcc))
+
 ## [1.2.1](https://github.com/kunalverma2512/CodeLens/compare/v1.2.0...v1.2.1) (2026-12-27)
 
 
