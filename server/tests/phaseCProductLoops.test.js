@@ -89,7 +89,11 @@ describe("Phase C — Brevo contest reminder emails & internal cron trigger", ()
     });
 
     assert.ok(payload.htmlContent.includes("&lt;999&gt;"));
-    assert.ok(payload.htmlContent.includes("https://codeforces.com/contest/999"));
+    const hrefMatch = payload.htmlContent.match(/href="([^"]+)"/);
+    assert.ok(hrefMatch, "Expected contest link href in HTML");
+    const parsedUrl = new URL(hrefMatch[1]);
+    assert.equal(parsedUrl.origin, "https://codeforces.com");
+    assert.equal(parsedUrl.pathname, "/contest/999");
     assert.ok(payload.textContent.includes("2h"));
   });
 
