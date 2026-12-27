@@ -33,8 +33,13 @@ const isCsrfTokenRequest = (url = "") => url.includes("/auth/csrf-token");
 const isPublicPreAuthRequest = (url = "") =>
   PUBLIC_PREAUTH_PATHS.some((path) => url.includes(path));
 
-const shouldSkipRefreshOn401 = (url = "") =>
-  url.includes("/auth/") || url.includes("/github/");
+const isCsrfError = (status, data) =>
+  status === 403 &&
+  (data?.code === "EBADCSRFTOKEN" ||
+    String(data?.message || "").toLowerCase().includes("csrf"));
+
+const shouldSkipRefreshOn401 = (url = "", err = null) =>
+  url.includes("/auth/") || err?.response?.data?.code === "GITHUB_TOKEN_INVALID";
 
 const notifySessionExpired = () => {
   if (typeof window !== "undefined") {
@@ -87,10 +92,7 @@ export const refreshSession = async () => {
       clearCsrfToken();
       return true;
     } catch (err) {
-      if (
-        err.response?.status === 403 &&
-        String(err.response?.data?.message || "").toLowerCase().includes("csrf")
-      ) {
+      if (isCsrfError(err.response?.status, err.response?.data)) {
         clearCsrfToken();
         token = await ensureCsrfToken();
         await doRefresh(token);
@@ -131,11 +133,10 @@ api.interceptors.response.use(
     const requestUrl = error.config?.url || "";
 
     if (
-      status === 403 &&
       error.config &&
       !isCsrfTokenRequest(requestUrl) &&
       !error.config._csrfRetried &&
-      String(error.response?.data?.message || "").toLowerCase().includes("csrf")
+      isCsrfError(status, error.response?.data)
     ) {
       error.config._csrfRetried = true;
       clearCsrfToken();
@@ -151,7 +152,7 @@ api.interceptors.response.use(
       status === 401 &&
       error.config &&
       !error.config._authRetried &&
-      !shouldSkipRefreshOn401(requestUrl)
+      !shouldSkipRefreshOn401(requestUrl, error)
     ) {
       error.config._authRetried = true;
       try {

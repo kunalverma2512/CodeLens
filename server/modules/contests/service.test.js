@@ -153,11 +153,21 @@ describe("ContestService reminder lifecycle", () => {
     let calledWith;
     mock.method(ContestRepository, "markNotified", async (...args) => {
       calledWith = args;
+      return { contestId: 42, notifiedAt: new Date() };
     });
 
     const result = await ContestService.markReminderNotified("user1", 42);
 
     assert.deepEqual(calledWith, ["user1", "codeforces", 42]);
     assert.equal(result.contestId, 42);
+  });
+
+  test("markReminderNotified throws 404 when reminder does not exist", async () => {
+    mock.method(ContestRepository, "markNotified", async () => null);
+
+    await assert.rejects(
+      ContestService.markReminderNotified("user1", 42),
+      (err) => err.statusCode === 404
+    );
   });
 });

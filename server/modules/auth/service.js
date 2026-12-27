@@ -179,14 +179,20 @@ class AuthService {
 
     const existingOtp = await AuthRepository.findOtp(email, "forgot-password");
     if (existingOtp && Date.now() - existingOtp.createdAt.getTime() < OTP_RESEND_COOLDOWN_MS) {
-      throw new ApiError(429, "Please wait 60 seconds before requesting another code.");
+      // Return uniform 200 during cooldown to avoid leaking whether an email exists
+      return { message: UNIFORM_RESET_MESSAGE };
     }
 
     const plainOtp = generateOTP();
     const hashedOtp = await bcrypt.hash(plainOtp, 4);
 
     await AuthRepository.createOtp({ email, otp: hashedOtp, purpose: "forgot-password" });
-    await sendPasswordResetOTP(email, plainOtp);
+    try {
+      await sendPasswordResetOTP(email, plainOtp);
+    } catch (error) {
+      await AuthRepository.deleteOtp(email, "forgot-password").catch(() => {});
+      throw error;
+    }
 
     return { message: UNIFORM_RESET_MESSAGE };
   }
@@ -248,7 +254,8 @@ class AuthService {
 
     const existingOtp = await AuthRepository.findOtp(email, purpose);
     if (existingOtp && Date.now() - existingOtp.createdAt.getTime() < OTP_RESEND_COOLDOWN_MS) {
-      throw new ApiError(429, "Please wait 60 seconds before requesting another code.");
+      // Return uniform 200 during cooldown to avoid leaking whether an email exists
+      return { message: uniformMessage };
     }
 
     const plainOtp = generateOTP();
@@ -256,10 +263,15 @@ class AuthService {
 
     await AuthRepository.createOtp({ email, otp: hashedOtp, purpose });
 
-    if (purpose === "signup") {
-      await sendVerificationOTP(email, plainOtp);
-    } else {
-      await sendPasswordResetOTP(email, plainOtp);
+    try {
+      if (purpose === "signup") {
+        await sendVerificationOTP(email, plainOtp);
+      } else {
+        await sendPasswordResetOTP(email, plainOtp);
+      }
+    } catch (error) {
+      await AuthRepository.deleteOtp(email, purpose).catch(() => {});
+      throw error;
     }
 
     return { message: uniformMessage };

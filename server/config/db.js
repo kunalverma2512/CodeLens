@@ -1,15 +1,28 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
+import logger from "../utils/logger.js";
+
+let listenersAttached = false;
 
 const connectDB = async () => {
-  try {
-    const conn = await mongoose.connect(process.env.MONGO_URI, {
-      dbName: "CodeLens"
+  if (!listenersAttached) {
+    listenersAttached = true;
+    mongoose.connection.on("error", (err) => {
+      logger.error({ err }, "MongoDB connection error");
     });
-    console.log(`MongoDB Connected: ${conn.connection.host}`);
-  } catch (error) {
-    console.error(`Error: ${error.message}`);
-    process.exit(1);
+    mongoose.connection.on("disconnected", () => {
+      logger.warn("MongoDB disconnected");
+    });
   }
+
+  const conn = await mongoose.connect(process.env.MONGO_URI, {
+    dbName: "CodeLens",
+    maxPoolSize: 20,
+    serverSelectionTimeoutMS: 10_000,
+    socketTimeoutMS: 45_000,
+  });
+
+  logger.info({ host: conn.connection.host }, "MongoDB connected");
+  return conn;
 };
 
 export default connectDB;

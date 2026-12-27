@@ -29,7 +29,6 @@ const apexConversationSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
 
     // Auto-generated from the first user message (first 6-8 words)
@@ -74,7 +73,6 @@ const apexConversationSchema = new mongoose.Schema(
     isDeleted: {
       type: Boolean,
       default: false,
-      index: true,
     },
   },
   {
@@ -84,8 +82,8 @@ const apexConversationSchema = new mongoose.Schema(
 
 // ── Indexes ───────────────────────────────────────────────────────────────────
 
-// Compound index: fetch all non-deleted conversations for a user, sorted by most recent
-apexConversationSchema.index({ user: 1, isDeleted: 1, updatedAt: -1 });
+// Compound index: fetch all non-deleted conversations for a user, pinned first then most recent
+apexConversationSchema.index({ user: 1, isDeleted: 1, pinned: -1, updatedAt: -1 });
 
 // ── Instance helpers ──────────────────────────────────────────────────────────
 

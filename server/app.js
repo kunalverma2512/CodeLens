@@ -1,8 +1,11 @@
-import express from 'express';
+import crypto from "crypto";
+import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
+import mongoose from "mongoose";
 import ApiError from "./utils/ApiError.js";
+import logger from "./utils/logger.js";
 import errorHandler from "./middlewares/errorHandler.js";
 import authRoutes from "./modules/auth/routes.js";
 import userRoutes from "./modules/user/routes.js";
@@ -50,10 +53,41 @@ const corsOptions = {
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
   credentials: true,             // Required for cookies to be sent cross-origin
   allowedHeaders: ["Content-Type", "Authorization", "x-csrf-token"],
-  exposedHeaders: ["RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"]
+  exposedHeaders: ["RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset", "X-Request-Id"]
 };
 
 app.use(cors(corsOptions));
+
+// ── Request ID & Structured Access Logging ────────────────────────────────────
+const SAFE_REQUEST_ID_REGEX = /^[a-zA-Z0-9._-]{1,64}$/;
+app.use((req, res, next) => {
+  const incomingId = req.headers["x-request-id"];
+  const requestId =
+    typeof incomingId === "string" && SAFE_REQUEST_ID_REGEX.test(incomingId.trim())
+      ? incomingId.trim()
+      : crypto.randomUUID();
+  req.id = requestId;
+  res.setHeader("X-Request-Id", requestId);
+
+  const startedAt = process.hrtime.bigint();
+  res.on("finish", () => {
+    const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
+    const level = res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info";
+    logger[level](
+      {
+        requestId,
+        method: req.method,
+        path: req.originalUrl?.split("?")[0] || req.path,
+        statusCode: res.statusCode,
+        durationMs: Math.round(durationMs * 100) / 100,
+      },
+      "http_request"
+    );
+  });
+
+  next();
+});
+
 app.use(express.json({ limit: "32kb" }));
 
 // ── NoSQL Operator Key Guard (read-only traversal for Express 5) ──────────────
@@ -94,8 +128,26 @@ app.use(globalLimiter);
 // Must come BEFORE routes so req.cookies is populated
 app.use(cookieParser());
 
-app.get('/api/health', (req, res) => {
-  res.status(200).json({ status: 'ok', message: 'CodeLens API is running' });
+app.get("/api/health", (req, res) => {
+  res.status(200).json({
+    status: "ok",
+    message: "CodeLens API is running",
+    uptimeSeconds: Math.round(process.uptime()),
+  });
+});
+
+app.get("/api/ready", (req, res) => {
+  const isConnected = mongoose.connection.readyState === 1;
+  if (!isConnected) {
+    return res.status(503).json({
+      status: "not_ready",
+      database: "disconnected",
+    });
+  }
+  return res.status(200).json({
+    status: "ready",
+    database: "connected",
+  });
 });
 
 // ── Routes ────────────────────────────────────────────────────────────────────

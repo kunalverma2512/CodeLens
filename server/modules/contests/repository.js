@@ -80,10 +80,15 @@ class ContestRepository {
   }
 
   static async markNotified(userId, platform, contestId) {
-    return ContestReminder.findOneAndUpdate(
-      { user: userId, platform, contestId },
-      { $set: { notifiedAt: new Date() } }
+    const updated = await ContestReminder.findOneAndUpdate(
+      { user: userId, platform, contestId, notifiedAt: null },
+      { $set: { notifiedAt: new Date() } },
+      { new: true }
     );
+    if (updated) return updated;
+
+    // Idempotent check: if the reminder exists and was already notified, return it
+    return ContestReminder.findOne({ user: userId, platform, contestId });
   }
 
   static async pruneStaleReminders(platform = "codeforces") {

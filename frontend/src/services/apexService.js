@@ -108,7 +108,7 @@ export const sendMessage = (conversationId, message, onChunk, onDone, onError) =
           errorBody = null;
         }
         const msg = String(errorBody?.message || "");
-        if (msg.toLowerCase().includes("csrf")) {
+        if (errorBody?.code === "EBADCSRFTOKEN" || msg.toLowerCase().includes("csrf")) {
           clearCsrfToken();
           const freshToken = await getCsrfToken();
           response = await doFetch(freshToken);

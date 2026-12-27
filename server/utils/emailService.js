@@ -1,5 +1,6 @@
 import axios from "axios";
 import "dotenv/config";
+import logger, { maskEmail } from "./logger.js";
 
 // ── Brevo Transactional Email API ─────────────────────────────────────────────
 //
@@ -18,48 +19,57 @@ import "dotenv/config";
 
 const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
 
-// Read once at startup — avoids repeated process.env lookups per request
-const BREVO_API_KEY     = process.env.BREVO_API_KEY;
-const BREVO_SENDER_EMAIL = process.env.BREVO_SENDER_EMAIL;
-const BREVO_SENDER_NAME  = process.env.BREVO_SENDER_NAME || "CodeLens";
-
 // ── Internal helper — all sends go through here ───────────────────────────────
-const sendEmail = async ({ to, subject, htmlContent }) => {
+const sendEmail = async ({ to, subject, htmlContent, textContent }) => {
+  const apiKey = process.env.BREVO_API_KEY;
+  const senderEmail = process.env.BREVO_SENDER_EMAIL;
+  const senderName = process.env.BREVO_SENDER_NAME || "CodeLens";
+
   // Guard: fail fast with readable messages if env is missing
-  if (!BREVO_API_KEY) {
+  if (!apiKey) {
     throw new Error("[emailService] BREVO_API_KEY is not set. Add it to server/.env");
   }
-  if (!BREVO_SENDER_EMAIL) {
+  if (!senderEmail) {
     throw new Error("[emailService] BREVO_SENDER_EMAIL is not set. Add it to server/.env");
   }
 
   // Brevo API payload — matches POST /v3/smtp/email schema exactly
   const payload = {
     sender: {
-      name:  BREVO_SENDER_NAME,
-      email: BREVO_SENDER_EMAIL
+      name: senderName,
+      email: senderEmail,
     },
-    to: [{ email: to }],   // 'to' must be an array of objects per Brevo docs
+    to: [{ email: to }], // 'to' must be an array of objects per Brevo docs
     subject,
-    htmlContent
+    htmlContent,
+    ...(textContent ? { textContent } : {}),
   };
 
-  console.log(`[emailService] Sending "${subject}" to ${to} via Brevo API`);
+  logger.info({ recipient: maskEmail(to), subject }, "Sending transactional email via Brevo API");
 
   await axios.post(BREVO_API_URL, payload, {
     timeout: 10_000,
     headers: {
-      "api-key":      BREVO_API_KEY,   // Brevo auth header — NOT "Authorization: Bearer"
-      "Content-Type": "application/json"
-    }
+      "api-key": apiKey, // Brevo auth header — NOT "Authorization: Bearer"
+      "Content-Type": "application/json",
+    },
   });
 
-  console.log(`[emailService] Email delivered successfully to ${to}`);
+  logger.info({ recipient: maskEmail(to), subject }, "Transactional email delivered via Brevo API");
 };
 
-// ── Public exports (same signatures as before — auth/service.js unchanged) ────
+// ── Public exports ────────────────────────────────────────────────────────────
 
 export const sendVerificationOTP = async (email, otp) => {
+  const textContent = [
+    "Welcome to CodeLens.",
+    "",
+    `Your verification code is: ${otp}`,
+    "",
+    "This code expires in 10 minutes. Do not share it with anyone.",
+    "If you did not create a CodeLens account, you can ignore this email.",
+  ].join("\n");
+
   const htmlContent = `
     <!DOCTYPE html>
     <html>
@@ -116,11 +126,21 @@ export const sendVerificationOTP = async (email, otp) => {
   await sendEmail({
     to: email,
     subject: "Verify Your CodeLens Account",
-    htmlContent
+    htmlContent,
+    textContent,
   });
 };
 
 export const sendPasswordResetOTP = async (email, otp) => {
+  const textContent = [
+    "CodeLens Password Reset Request",
+    "",
+    `Your password reset code is: ${otp}`,
+    "",
+    "This code expires in 10 minutes. Do not share it with anyone.",
+    "If you did not request a password reset, you can ignore this email.",
+  ].join("\n");
+
   const htmlContent = `
     <!DOCTYPE html>
     <html>
@@ -177,6 +197,7 @@ export const sendPasswordResetOTP = async (email, otp) => {
   await sendEmail({
     to: email,
     subject: "Reset Your CodeLens Password",
-    htmlContent
+    htmlContent,
+    textContent,
   });
 };

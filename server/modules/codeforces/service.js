@@ -1,5 +1,7 @@
 import crypto from "crypto";
 import ApiError from "../../utils/ApiError.js";
+import logger from "../../utils/logger.js";
+import withTransaction from "../../utils/withTransaction.js";
 import CodeforcesRepository from "./repository.js";
 import {
   cfGetUserInfo,
@@ -322,7 +324,15 @@ class CodeforcesService {
 
     const canonicalHandle = cfUser.handle.toLowerCase();
 
-    // 3. Mark verified, clear verification code, persist canonical handle
+    // 3. Check if switching away from a previously linked different handle
+    const existingProfile = await CodeforcesRepository.findProfileByUserId(userId);
+    const prevHandle =
+      typeof existingProfile?.handle === "string"
+        ? existingProfile.handle.toLowerCase()
+        : null;
+    const isSwitchingHandle = Boolean(prevHandle && prevHandle !== canonicalHandle);
+
+    // 4. Mark verified, clear verification code, persist canonical handle
     try {
       await CodeforcesRepository.upsertProfile(userId, {
         handle: canonicalHandle,
@@ -339,12 +349,20 @@ class CodeforcesService {
       throw err;
     }
 
-    // 4. Update user handle
+    // Purge old handle's submissions & rating history so two accounts never mix
+    if (isSwitchingHandle) {
+      await Promise.all([
+        CodeforcesRepository.deleteSubmissionsByUserId(userId),
+        CodeforcesRepository.deleteRatingHistoryByUserId(userId),
+      ]);
+    }
+
+    // 5. Update user handle
     await CodeforcesRepository.setUserCodeforcesHandle(userId, canonicalHandle);
 
-    // 5. Trigger background full sync (sequentially, reusing prefetched cfUser)
+    // 6. Trigger background full sync (sequentially, reusing prefetched cfUser)
     CodeforcesService.syncUserData(userId, canonicalHandle, { prefetchedUser: cfUser }).catch((err) =>
-      console.error("[CF Sync Error]", err.message)
+      logger.error({ err, userId: String(userId) }, "Codeforces background sync failed")
     );
 
     return {
@@ -477,19 +495,26 @@ class CodeforcesService {
       });
 
       if (!updated) {
+        // Account was disconnected while bulk upserts were running — clean up orphaned records
+        await Promise.all([
+          CodeforcesRepository.deleteSubmissionsByUserId(userId),
+          CodeforcesRepository.deleteRatingHistoryByUserId(userId),
+        ]).catch((cleanErr) =>
+          logger.error({ err: cleanErr, userId: String(userId) }, "Failed to clean orphaned CF sync rows")
+        );
         return { message: "Sync aborted (account disconnected)." };
       }
 
       if (typeof CodeforcesRepository.clearDashboardSummary === "function") {
         await CodeforcesRepository.clearDashboardSummary(userId).catch((clearErr) =>
-          console.error("[CF Dashboard Summary Clear Error]", clearErr.message)
+          logger.error({ err: clearErr, userId: String(userId) }, "Failed to clear dashboard summary after CF sync")
         );
       }
 
       return { message: "Sync complete." };
     } catch (err) {
       await CodeforcesRepository.updateSyncStatus(userId, "failed", err.message).catch((updateErr) =>
-        console.error("[CF Sync Status Error]", updateErr.message)
+        logger.error({ err: updateErr, userId: String(userId) }, "Failed to update CF sync failure status")
       );
       throw err;
     }
@@ -573,7 +598,7 @@ class CodeforcesService {
 
     // Kick off async sync
     CodeforcesService.syncUserData(userId, profile.handle).catch((err) =>
-      console.error("[CF Sync Error]", err.message)
+      logger.error({ err, userId: String(userId) }, "Codeforces background sync failed")
     );
 
     return { message: "Sync started. Refresh in a few seconds." };
@@ -583,12 +608,14 @@ class CodeforcesService {
    * Disconnect Codeforces account.
    */
   static async disconnect(userId) {
-    await Promise.all([
-      CodeforcesRepository.deleteProfileByUserId(userId),
-      CodeforcesRepository.deleteSubmissionsByUserId(userId),
-      CodeforcesRepository.deleteRatingHistoryByUserId(userId),
-      CodeforcesRepository.clearUserCodeforcesHandle(userId),
-    ]);
+    await withTransaction(async () => {
+      await Promise.all([
+        CodeforcesRepository.deleteProfileByUserId(userId),
+        CodeforcesRepository.deleteSubmissionsByUserId(userId),
+        CodeforcesRepository.deleteRatingHistoryByUserId(userId),
+        CodeforcesRepository.clearUserCodeforcesHandle(userId),
+      ]);
+    });
     return { message: "Codeforces account disconnected." };
   }
 

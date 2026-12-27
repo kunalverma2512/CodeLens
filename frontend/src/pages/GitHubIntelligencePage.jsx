@@ -456,6 +456,7 @@ export default function GitHubIntelligencePage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [errorCode, setErrorCode] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState(null);
   const [activeTab, setActiveTab] = useState("overview");
@@ -470,7 +471,10 @@ export default function GitHubIntelligencePage() {
         if (!cancelled) setData(res.data.data);
       })
       .catch((err) => {
-        if (!cancelled) setError(err.response?.data?.message || err.message);
+        if (!cancelled) {
+          setError(err.response?.data?.message || err.message);
+          setErrorCode(err.response?.data?.code || null);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -490,10 +494,14 @@ export default function GitHubIntelligencePage() {
 
   const handleRetry = useCallback(() => {
     setError(null);
+    setErrorCode(null);
     setLoading(true);
     getGitHubDashboard()
       .then((res) => setData(res.data.data))
-      .catch((err) => setError(err.response?.data?.message || err.message))
+      .catch((err) => {
+        setError(err.response?.data?.message || err.message);
+        setErrorCode(err.response?.data?.code || null);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -544,9 +552,11 @@ export default function GitHubIntelligencePage() {
   }, []);
 
   if (loading && !data) return <Skeleton />;
-  if (error?.toLowerCase().includes("not connected")) return <NotConnected />;
+  if (errorCode === "GITHUB_NOT_CONNECTED" || error?.toLowerCase().includes("not connected")) return <NotConnected />;
   if (error) {
-    const isTokenExpired = /token invalid|expired|reconnect/i.test(error);
+    const isTokenExpired =
+      errorCode === "GITHUB_TOKEN_INVALID" ||
+      /token invalid|expired|reconnect/i.test(error);
     return (
       <div className="w-full flex-1 bg-white flex items-center justify-center px-4 py-20">
         <Plate
