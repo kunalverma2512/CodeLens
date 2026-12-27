@@ -1,25 +1,92 @@
+import { Link } from "react-router-dom";
+import { ShieldCheck, Lock, KeyRound, Eye, ArrowRight } from "lucide-react";
+import { Plate, SectionEyebrow } from "../ui/Primitives";
+
+const SAFEGUARDS = [
+  {
+    icon: Lock,
+    title: "HttpOnly session cookies",
+    description:
+      "Auth tokens ride in HttpOnly, SameSite-scoped cookies with silent refresh to reduce exposure to client-side scripts.",
+  },
+  {
+    icon: KeyRound,
+    title: "AES-256-GCM encrypted GitHub tokens",
+    description:
+      "Connected OAuth tokens are encrypted at rest with AES-256-GCM instead of being persisted in plaintext.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "CSRF protection",
+    description:
+      "State-changing routes enforce CSRF checks and origin validation alongside authenticated session middleware.",
+  },
+  {
+    icon: Eye,
+    title: "Read-only OAuth scope",
+    description:
+      "GitHub integration requests read-only public visibility only—no repository write access and no private source code.",
+  },
+];
+
 export default function DataPrivacy() {
   return (
-    <section className="w-full px-4 sm:px-6 py-16 sm:py-20 md:py-32 min-h-screen flex flex-col justify-center items-center border-b-4 border-black bg-black text-white overflow-hidden">
-      <div className="max-w-6xl w-full mx-auto text-center">
-        <h2 className="text-3xl sm:text-5xl md:text-6xl lg:text-8xl font-black uppercase tracking-tighter mb-8 sm:mb-12 leading-none">
-          Radical Data Privacy
+    <Plate
+      variant="paper"
+      padding="lg"
+      className="flex flex-col justify-between h-full"
+    >
+      <div>
+        <SectionEyebrow dotColor="#10B981" className="mb-4">
+          Privacy &amp; security
+        </SectionEyebrow>
+
+        <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#111317] leading-tight mb-3">
+          Built with minimal{" "}
+          <span className="font-bold text-[#047857]">
+            trust surface.
+          </span>
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8 lg:gap-12 text-left mt-8 sm:mt-16 w-full">
-          <div className="border-4 border-white p-6 sm:p-10 shadow-[4px_4px_0_0_rgba(255,255,255,0.2)] sm:shadow-[8px_8px_0_0_rgba(255,255,255,0.2)] md:shadow-[12px_12px_0_0_rgba(255,255,255,0.2)] md:hover:-translate-y-2 transition-transform w-full">
-            <h3 className="text-xl sm:text-2xl md:text-3xl font-black uppercase tracking-tighter mb-4 sm:mb-6 leading-none">Zero Telemetry Sale</h3>
-            <p className="text-sm sm:text-base md:text-lg font-bold uppercase tracking-widest leading-relaxed text-gray-300">
-              Your source code, algorithms, and repository metadata never leave the application scope. We explicitly block third-party analytics trackers.
-            </p>
-          </div>
-          <div className="border-4 border-white p-6 sm:p-10 shadow-[4px_4px_0_0_rgba(255,255,255,0.2)] sm:shadow-[8px_8px_0_0_rgba(255,255,255,0.2)] md:shadow-[12px_12px_0_0_rgba(255,255,255,0.2)] md:hover:-translate-y-2 transition-transform w-full">
-            <h3 className="text-xl sm:text-2xl md:text-3xl font-black uppercase tracking-tighter mb-4 sm:mb-6 leading-none">Ephemeral LLM Context</h3>
-            <p className="text-sm sm:text-base md:text-lg font-bold uppercase tracking-widest leading-relaxed text-gray-300">
-              When analyzing your weaknesses via Gemini, your competitive profiles are anonymized. The AI retains absolute zero memory of your identifiers.
-            </p>
-          </div>
-        </div>
+
+        <p className="text-sm text-[#525866] leading-relaxed mb-6">
+          No third-party ad trackers, no selling coding profiles, and clear
+          controls to disconnect integrations whenever you choose.
+        </p>
+
+        <ul className="space-y-4">
+          {SAFEGUARDS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <li
+                key={item.title}
+                className="flex items-start gap-3.5 rounded-none bg-white border border-[#E5E0D5] p-3.5"
+              >
+                <div className="w-9 h-9 rounded-none bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] flex items-center justify-center shrink-0 mt-0.5">
+                  <Icon className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-display text-sm font-bold text-[#111317]">
+                    {item.title}
+                  </h3>
+                  <p className="text-xs sm:text-[13px] text-[#525866] leading-relaxed mt-0.5">
+                    {item.description}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       </div>
-    </section>
+
+      <div className="mt-6 pt-4 border-t border-[#E5E0D5]">
+        <Link
+          to="/privacy"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#111317] hover:text-[#F15A29] transition-colors"
+        >
+          Read the privacy policy
+          <ArrowRight className="w-4 h-4" />
+        </Link>
+      </div>
+    </Plate>
   );
 }

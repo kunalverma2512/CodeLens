@@ -1,25 +1,17 @@
 import HeroSection from "../components/GitHubIntegrationSections/HeroSection";
-import WhyIntegrationSection from "../components/GitHubIntegrationSections/WhyIntegrationSection";
-import BenefitsSection from "../components/GitHubIntegrationSections/BenefitsSection";
-import WhatIsGitHubSection from "../components/GitHubIntegrationSections/WhatIsGitHubSection";
-import OpenSourceSection from "../components/GitHubIntegrationSections/OpenSourceSection";
-import WhyCodeLensSupportsGitHubSection from "../components/GitHubIntegrationSections/WhyCodeLensSupportsGitHubSection";
-import IntegrationWorkflowSection from "../components/GitHubIntegrationSections/IntegrationWorkflowSection";
+import ScopeInspectorSection from "../components/GitHubIntegrationSections/ScopeInspectorSection";
+import TelemetryShowcaseSection from "../components/GitHubIntegrationSections/TelemetryShowcaseSection";
 import PrivacySection from "../components/GitHubIntegrationSections/PrivacySection";
 import GetStartedSection from "../components/GitHubIntegrationSections/GetStartedSection";
 
 export default function GitHubIntegration() {
   return (
-    <main>
+    <div className="w-full bg-white text-[#111317] overflow-x-clip">
       <HeroSection />
-      <WhyIntegrationSection />
-      <BenefitsSection />
-      <WhatIsGitHubSection />
-      <OpenSourceSection />
-      <WhyCodeLensSupportsGitHubSection />
-      <IntegrationWorkflowSection />
+      <ScopeInspectorSection />
+      <TelemetryShowcaseSection />
       <PrivacySection />
       <GetStartedSection />
-    </main>
+    </div>
   );
 }

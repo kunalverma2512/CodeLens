@@ -1,378 +1,486 @@
-import AboutCarousel from "../components/about/AboutCarousel";
 import { Link } from "react-router-dom";
+import {
+  ArrowRight,
+  BarChart3,
+  Bot,
+  Compass,
+  GitBranch,
+  Layers,
+  Sparkles,
+  Trophy,
+  Users,
+} from "lucide-react";
+import AboutCarousel from "../components/about/AboutCarousel";
+import { Plate, Button, Badge, SectionEyebrow } from "../components/ui/Primitives";
+import { TelemetryOrbitSpot } from "../components/illustrations/CodeLensArt";
+import FlowFieldStreamPlate from "../components/plates/FlowFieldStreamPlate";
+import DitherMistPlate from "../components/plates/DitherMistPlate";
+import { SpotlightCard } from "../components/plates/TactilePrimitives";
 
 const problems = [
-    {
-      title: "Learning Inconsistency",
-      desc: "Learners often struggle to maintain a consistent learning routine.",
-    },
-    {
-      title: "Lack of Structured Growth",
-      desc: "Without clear roadmaps, progress becomes difficult to measure.",
-    },
-    {
-      title: "Progress Tracking",
-      desc: "Tracking growth across multiple platforms is challenging.",
-    },
-    {
-      title: "Fragmented Resources",
-      desc: "Learning materials are scattered across countless websites.",
-    },
-  ];
-
-  const values = [
-    "Consistency",
-    "Growth",
-    "Simplicity",
-    "Accessibility",
-    "Community",
-  ];
-
-  
-  const features = [
   {
-    title: "Learning Analytics",
-    desc: "Track your learning journey, monitor progress, and gain meaningful insights into your growth. CodeLens helps learners understand their strengths and identify areas that need improvement.",
+    number: "01",
+    title: "Practice drift",
+    desc: "Schedules shift and momentum fades when there is no calm signal showing daily consistency.",
+    accent: "coral",
   },
   {
-    title: "Structured Roadmaps",
-    desc: "Follow clear learning pathways designed to help you build skills step by step. Structured guidance makes it easier to stay focused and achieve long-term goals.",
+    number: "02",
+    title: "Unmeasured growth",
+    desc: "Without clear milestones or decay indicators, long-term improvement feels anecdotal.",
+    accent: "cobalt",
   },
   {
-    title: "GitHub Intelligence",
-    desc: "Analyze repositories, contribution activity, and development patterns. GitHub Intelligence helps users better understand their coding habits and project growth.",
+    number: "03",
+    title: "Split telemetry",
+    desc: "Checking contest ratings in one tab and repository output in another hides the bigger picture.",
+    accent: "emerald",
   },
   {
-    title: "Competitive Programming",
-    desc: "Track coding progress, participate in contests, and strengthen problem-solving skills through structured practice. CodeLens helps learners stay consistent while monitoring their competitive programming journey.",
-  },
-  {
-    title: "AI Assistance",
-    desc: "Leverage intelligent tools that provide guidance, learning support, and productivity enhancements throughout your journey. APEX AI is designed to help learners overcome obstacles and accelerate skill development.",
-  },
-  {
-    title: "Community Driven",
-    desc: "CodeLens evolves through collaboration, feedback, and contributions from learners and developers worldwide. By fostering an active community, the platform continuously improves and grows alongside its users.",
+    number: "04",
+    title: "Fragmented workflows",
+    desc: "Problem drills, algorithm visuals, and project metrics rarely share a single workspace.",
+    accent: "amber",
   },
 ];
+
+const values = [
+  { label: "Consistency", desc: "Small daily signals compound faster than sporadic sprints.", accent: "coral" },
+  { label: "Clarity", desc: "Turn noisy activity logs into legible engineering insight.", accent: "cobalt" },
+  { label: "Simplicity", desc: "Focused workflows free of unnecessary dashboards or clutter.", accent: "neutral" },
+  { label: "Accessibility", desc: "Open and approachable for students and working engineers alike.", accent: "emerald" },
+  { label: "Community", desc: "Shaped openly by contributors, learners, and builders worldwide.", accent: "amber" },
+];
+
+const features = [
+  {
+    icon: BarChart3,
+    accent: "cobalt",
+    tone: "cobalt",
+    tag: "Analytics",
+    title: "Learning analytics",
+    desc: "Monitor skill decay, verdict ratios, and topic momentum to focus effort where it counts.",
+  },
+  {
+    icon: Compass,
+    accent: "neutral",
+    tone: "neutral",
+    tag: "Roadmaps",
+    title: "Structured roadmaps",
+    desc: "Follow sequenced practice pathways designed to turn isolated solves into durable habits.",
+  },
+  {
+    icon: GitBranch,
+    accent: "emerald",
+    tone: "emerald",
+    tag: "GitHub",
+    title: "GitHub intelligence",
+    desc: "Surface public repository output, commit streaks, and language share via read-only OAuth.",
+  },
+  {
+    icon: Trophy,
+    accent: "amber",
+    tone: "amber",
+    tag: "Contests",
+    title: "Competitive programming",
+    desc: "Review Codeforces ratings, contest timelines, and upcoming round reminders in one view.",
+  },
+  {
+    icon: Bot,
+    accent: "coral",
+    tone: "coral",
+    tag: "AI Coach",
+    title: "APEX AI guidance",
+    desc: "Receive context-aware coaching grounded in your real coding metrics rather than generic tips.",
+  },
+  {
+    icon: Users,
+    accent: "cobalt",
+    tone: "indigo",
+    tag: "Open Source",
+    title: "Community driven",
+    desc: "Every release evolves openly through pull requests, discussions, and public issue triage.",
+  },
+];
+
+const principles = [
+  { label: "01", text: "Learn consistently across platforms" },
+  { label: "02", text: "Build verifiable engineering skills" },
+  { label: "03", text: "Measure growth with honest signals" },
+  { label: "04", text: "Turn practice into career momentum" },
+  { label: "05", text: "Contribute to an open ecosystem" },
+];
+
 export default function AboutCodeLensPage() {
   return (
-    <div className="w-full overflow-hidden">
+    <div className="w-full bg-white text-[#111317] overflow-x-clip">
+      {/* Hero */}
+      <FlowFieldStreamPlate
+        theme="paper-wind"
+        className="border-b border-stone-200/90"
+      >
+        <section className="px-6 sm:px-10 lg:px-16 py-16 sm:py-24">
+          <div className="max-w-6xl mx-auto grid lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+            <div className="lg:col-span-7">
+              <SectionEyebrow dotColor="#F15A29" className="mb-5">
+                About CodeLens
+              </SectionEyebrow>
 
-      {/* HERO */}
-      <section className="bg-black text-white py-20 px-6 sm:px-10 lg:px-16">
-        <div className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-16 items-center">
+              <h1 className="font-display text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-[1.08] text-[#111317] mb-6">
+                Consistent{" "}
+                <span className="text-[#6E7685]">engineering growth,</span>{" "}
+                made legible.
+              </h1>
 
-          <div>
-            <p className="uppercase tracking-[0.4em] text-zinc-400 text-sm mb-4">
-              About CodeLens
-            </p>
+              <p className="text-base sm:text-lg text-[#525866] leading-relaxed max-w-xl mb-8">
+                An open-source workspace uniting Codeforces telemetry, GitHub
+                activity, algorithm intuition, and grounded AI coaching without
+                dashboard clutter.
+              </p>
 
-            <h1 className="text-6xl md:text-7xl lg:text-7xl font-black leading-tight mb-8">
-              Empowering
-              <br />
-              Consistent Learning
-              <br />
-              & Growth
-            </h1>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button as={Link} to="/explore" variant="coral" size="lg">
+                  Explore Platform
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+                <Button as={Link} to="/faq" variant="secondary" size="lg">
+                  Read the FAQ
+                </Button>
+              </div>
+            </div>
 
-            <p className="text-zinc-300 text-lg leading-8 max-w-xl">
-              CodeLens helps learners stay consistent, track progress,
-              build meaningful skills, and discover opportunities through
-              a structured ecosystem designed for long-term growth.
-            </p>
-          </div>
-
-          <div className="bg-zinc-900 rounded-none p-10 border border-zinc-800 shadow-2xl">
-            <div className="font-mono text-sm space-y-4">
-              <p>{">"} Learn consistently</p>
-              <p>{">"} Build real skills</p>
-              <p>{">"} Measure growth</p>
-              <p>{">"} Discover opportunities</p>
-              <p>{">"} Join a thriving community</p>
+            <div className="lg:col-span-5">
+              <Plate variant="ink" padding="lg" className="relative overflow-hidden">
+                <div className="relative z-10">
+                  <div className="flex items-center justify-between mb-6 pb-4 border-b border-white/10">
+                    <span className="font-mono text-xs text-slate-300">
+                      codelens://manifesto
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      Active
+                    </span>
+                  </div>
+                  <ul className="space-y-3.5 font-mono text-xs sm:text-sm">
+                    {principles.map((p) => (
+                      <li key={p.label} className="flex items-start gap-3">
+                        <span className="text-[#F15A29] shrink-0">{p.label}</span>
+                        <span className="text-slate-200">{p.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </Plate>
             </div>
           </div>
+        </section>
+      </FlowFieldStreamPlate>
 
+      {/* Pillars strip */}
+      <section className="border-b border-stone-200/80 px-6 sm:px-10 lg:px-16 py-12 bg-[#F7F5F0]/60">
+        <div className="max-w-6xl mx-auto grid grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
+          {[
+            { title: "All-in-one", desc: "Unified telemetry workspace" },
+            { title: "Signal-first", desc: "Zero vanity leaderboards" },
+            { title: "Open source", desc: "Built transparently under MIT" },
+            { title: "Context-aware", desc: "AI coaching backed by metrics" },
+          ].map((stat) => (
+            <div key={stat.title} className="border-l-2 border-[#E5E0D5] pl-4 sm:pl-5">
+              <p className="font-display text-xl sm:text-2xl font-bold text-[#111317]">
+                {stat.title}
+              </p>
+              <p className="text-xs sm:text-sm text-[#525866] mt-1">{stat.desc}</p>
+            </div>
+          ))}
         </div>
       </section>
 
-      {/* STATS */}
-      <section className="py-16 px-6 border-b border-zinc-200">
-        <div className="max-w-6xl mx-auto grid md:grid-cols-4 gap-8 text-center">
-
-          <div>
-            <h3 className="text-4xl font-black">All-in-One</h3>
-            <p className="text-zinc-500 mt-2">Learning Platform</p>
-          </div>
-
-          <div>
-            <h3 className="text-4xl font-black">Growth</h3>
-            <p className="text-zinc-500 mt-2">Focused Ecosystem</p>
-          </div>
-
-          <div>
-            <h3 className="text-4xl font-black">Community</h3>
-            <p className="text-zinc-500 mt-2">Driven Development</p>
-          </div>
-
-          <div>
-            <h3 className="text-4xl font-black">Future</h3>
-            <p className="text-zinc-500 mt-2">Ready Learning</p>
-          </div>
-
-        </div>
-      </section>
-
-      {/* STORY */}
-      <section className="py-16 px-6">
+      {/* Story */}
+      <section className="px-6 sm:px-10 lg:px-16 py-16 sm:py-24">
         <div className="max-w-6xl mx-auto">
-          <p className="uppercase tracking-[0.3em] text-xs text-zinc-500 mb-3">
-            01 /
-          </p>
-          <h2 className="text-6xl font-black mb-14">
-            Our Story
-          </h2>
-
-          <div className="grid lg:grid-cols-2 gap-10">
-
-            <div className="bg-zinc-50 rounded-none p-10 border">
-              <span className="text-6xl font-black text-zinc-300">
-                01
-              </span>
-
-              <h3 className="text-2xl font-bold mt-6 mb-4">
-                The Challenge
-              </h3>
-
-              <p className="text-zinc-600 leading-8">
-                Learning often feels fragmented. Resources are scattered,
-                progress is difficult to track, and consistency becomes
-                challenging.
-              </p>
-            </div>
-
-            <div className="bg-black text-white rounded-none p-10">
-              <span className="text-6xl font-black text-zinc-700">
-                02
-              </span>
-
-              <h3 className="text-2xl font-bold mt-6 mb-4">
-                The Solution
-              </h3>
-
-              <p className="text-zinc-300 leading-8">
-                CodeLens brings learning, practice, analytics, and
-                opportunities into one unified experience.
-              </p>
-            </div>
-
+          <SectionEyebrow dotColor="#2563EB" className="mb-3">
+            01 · Our Story
+          </SectionEyebrow>
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+            <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#111317]">
+              Why we built CodeLens
+            </h2>
+            <TelemetryOrbitSpot className="w-40 h-32 shrink-0 hidden md:block" />
           </div>
 
+          <div className="grid lg:grid-cols-2 gap-6">
+            <SpotlightCard variant="paper" accent="neutral" className="p-7 sm:p-10">
+              <Badge tone="neutral" className="font-mono mb-5">01 · The Gap</Badge>
+              <h3 className="font-display text-xl sm:text-2xl font-bold text-[#111317] mb-3">
+                Good signals live in separate silos.
+              </h3>
+              <p className="text-[#525866] leading-relaxed">
+                Contest judges track problem solves while Git tracks shipped
+                code. Developers end up stitching spreadsheets or guessing where
+                their actual weaknesses sit.
+              </p>
+            </SpotlightCard>
+
+            <DitherMistPlate
+              palette="botanical-mist"
+              className="rounded-none text-slate-50 border border-emerald-950/30 plate-shadow-lg"
+            >
+              <div className="p-7 sm:p-10">
+                <Badge tone="ink-soft" className="font-mono mb-5">02 · The Approach</Badge>
+                <h3 className="font-display text-xl sm:text-2xl font-bold text-white mb-3">
+                  One calm intelligence layer.
+                </h3>
+                <p className="text-emerald-50/90 leading-relaxed">
+                  We pull public Codeforces history and read-only GitHub data
+                  into a shared schema — powering AlgoVerse practice and APEX AI
+                  recommendations from real activity.
+                </p>
+              </div>
+            </DitherMistPlate>
+          </div>
         </div>
       </section>
 
-      {/* PROBLEMS */}
-      <section className="bg-zinc-50 py-16 px-6">
-        <div className="max-w-7xl mx-auto">
-          <p className="uppercase tracking-[0.3em] text-xs text-zinc-500 text-center mb-3">
-            02 /
-          </p>
-          <h2 className="text-6xl font-black text-center mb-16">
-            Problems We Solve
-          </h2>
+      {/* Problems — Asymmetric Hairline Split */}
+      <section className="px-6 sm:px-10 lg:px-16 py-16 sm:py-24 bg-[#F7F5F0] border-y border-[#E5E0D5]">
+        <div className="max-w-6xl mx-auto grid lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+          <div className="lg:col-span-5 lg:sticky lg:top-24">
+            <SectionEyebrow dotColor="#F15A29" className="mb-3">
+              02 · Problems We Solve
+            </SectionEyebrow>
+            <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#111317] mb-4">
+              Removing friction from daily practice
+            </h2>
+            <p className="text-sm sm:text-base text-[#525866] leading-relaxed max-w-md">
+              Developer growth stalls when telemetry is scattered across tabs
+              and momentum goes unmeasured. We focus on four structural gaps.
+            </p>
+          </div>
 
-          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
-
+          <div className="lg:col-span-7 border-t border-b border-stone-300/80 divide-y divide-stone-300/80">
             {problems.map((item) => (
               <div
                 key={item.title}
-                className="bg-white rounded-none border p-8 hover:shadow-xl transition"
+                className="py-6 sm:py-7 flex items-start gap-5 sm:gap-7"
               >
-                <h3 className="font-bold text-xl mb-4">
-                  {item.title}
-                </h3>
-
-                <p className="text-zinc-600">
-                  {item.desc}
-                </p>
+                <span className="font-mono text-xs font-semibold text-[#F15A29] tabular-nums pt-1 shrink-0">
+                  {item.number}
+                </span>
+                <div>
+                  <h3 className="font-display text-lg sm:text-xl font-bold text-[#111317] mb-1.5">
+                    {item.title}
+                  </h3>
+                  <p className="text-sm sm:text-[15px] text-[#525866] leading-relaxed">
+                    {item.desc}
+                  </p>
+                </div>
               </div>
             ))}
-
           </div>
         </div>
       </section>
 
-      {/* MISSION VISION */}
-      <section className="py-16 px-6">
-  <div className="max-w-7xl mx-auto">
+      {/* Mission & Vision — crisp White + Obsidian contrast pairing */}
+      <section className="px-6 sm:px-10 lg:px-16 py-16 sm:py-24">
+        <div className="max-w-6xl mx-auto grid lg:grid-cols-2 gap-6">
+          <SpotlightCard
+            variant="white"
+            accent="neutral"
+            className="p-7 sm:p-10"
+          >
+            <SectionEyebrow dotColor="#2563EB" className="mb-4">
+              03 · Our Mission
+            </SectionEyebrow>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#111317] mb-4">
+              Durable habits over{" "}
+              <span className="text-[#6E7685]">short sprints.</span>
+            </h2>
+            <p className="text-[#525866] leading-relaxed">
+              Give students and working engineers an accessible, structured view
+              of their momentum so steady practice feels rewarding and
+              measurable.
+            </p>
+          </SpotlightCard>
 
-    <p className="uppercase tracking-[0.3em] text-xs text-zinc-500 mb-3">
-      03 /
-    </p>
-
-    <div className="grid lg:grid-cols-2 gap-10">
-
-      <div className="border rounded-none p-10">
-        <h2 className="text-6xl font-black mb-6">
-          Our Mission
-        </h2>
-
-        <p className="text-zinc-600 leading-8">
-          To create an accessible, structured, and engaging learning
-          environment that enables learners to achieve consistent growth.
-        </p>
-      </div>
-
-      <div className="bg-black text-white rounded-none p-10">
-        <h2 className="text-6xl font-black mb-6">
-          Our Vision
-        </h2>
-
-        <p className="text-zinc-300 leading-8">
-          To build a global ecosystem where every learner can track
-          progress, unlock opportunities, and achieve their potential.
-        </p>
-      </div>
-
-    </div>
-
-  </div>
-</section>
-
-      {/* FEATURES */}
-      <section className="bg-zinc-50 py-16 px-6">
-        <div className="max-w-7xl mx-auto">
-          <p className="uppercase tracking-[0.3em] text-xs text-zinc-500 text-center mb-3">
-            04 /
-          </p>
-
-          <h2 className="text-6xl font-black text-center mb-16">
-            Platform Highlights
-          </h2>
-
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-
-            {features.map((feature) => (
-              <div
-                key={feature.title}
-                className="bg-white border rounded-none p-8 hover:-translate-y-1 transition"
-              >
-                <div className="h-1 w-16 bg-black mb-6"></div>
-
-                <h3 className="text-xl font-bold mb-4">
-                  {feature.title}
-                </h3>
-
-                <p className="text-zinc-600">
-                  {feature.desc}
-                </p>
-              </div>
-            ))}
-
-          </div>
-
+          <SpotlightCard
+            variant="ink"
+            accent="coral"
+            className="p-7 sm:p-10"
+          >
+            <SectionEyebrow dotColor="#F15A29" dark className="mb-4">
+              04 · Our Vision
+            </SectionEyebrow>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white mb-4">
+              An open standard for{" "}
+              <span className="text-slate-400">developer growth.</span>
+            </h2>
+            <p className="text-slate-300 leading-relaxed">
+              Build a transparent, self-hostable ecosystem where contributors
+              and learners own their metrics and share knowledge without
+              gatekeeping.
+            </p>
+          </SpotlightCard>
         </div>
       </section>
 
-      {/* CAROUSEL */}
-      <section className="py-16 px-6">
+      {/* Platform Highlights — Ruled 6-Row Architectural Index Ledger */}
+      <section className="px-6 sm:px-10 lg:px-16 py-16 sm:py-24 bg-[#F7F5F0]/60 border-y border-stone-200/80">
         <div className="max-w-6xl mx-auto">
-          <p className="uppercase tracking-[0.3em] text-xs text-zinc-500 text-center mb-3">
-            05 /
-          </p>
-          <h2 className="text-6xl font-black text-center mb-12">
-            Explore CodeLens
-          </h2>
+          <div className="max-w-2xl mb-10">
+            <SectionEyebrow dotColor="#4F46E5" className="mb-3">
+              05 · Platform Highlights
+            </SectionEyebrow>
+            <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#111317]">
+              Everything designed to work together
+            </h2>
+          </div>
 
-          <AboutCarousel />
+          <div className="border border-stone-200/90 bg-white divide-y divide-stone-200/90">
+            {features.map((feature, index) => {
+              const Icon = feature.icon;
+              return (
+                <div
+                  key={feature.title}
+                  className="px-5 sm:px-7 py-5 sm:py-6 flex flex-col md:flex-row md:items-center gap-4 md:gap-6 transition-colors hover:bg-[#F7F5F0]/60"
+                >
+                  <div className="flex items-center gap-4 md:w-72 shrink-0">
+                    <span className="font-mono text-xs font-semibold text-[#6E7685] tabular-nums w-6 shrink-0">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <div className="h-9 w-9 rounded-none bg-[#F7F5F0] border border-stone-200/90 flex items-center justify-center text-[#111317] shrink-0">
+                      <Icon className="h-4 w-4" strokeWidth={1.9} />
+                    </div>
+                    <h3 className="font-display text-base sm:text-lg font-bold text-[#111317]">
+                      {feature.title}
+                    </h3>
+                  </div>
 
+                  <p className="text-sm text-[#525866] leading-relaxed flex-1">
+                    {feature.desc}
+                  </p>
+
+                  <div className="shrink-0">
+                    <Badge tone={feature.tone}>{feature.tag}</Badge>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      {/* VALUES */}
-      <section className="bg-zinc-50 py-16 px-6">
-        <div className="max-w-7xl mx-auto">
-          <p className="uppercase tracking-[0.3em] text-xs text-zinc-500 text-center mb-3">
-            06 /
-          </p>
-          <h2 className="text-6xl font-black text-center mb-16">
-            Core Values
-          </h2>
+      {/* Carousel */}
+      <section className="px-6 sm:px-10 lg:px-16 py-16 sm:py-24">
+        <div className="max-w-6xl mx-auto">
+          <div className="text-center max-w-2xl mx-auto mb-10">
+            <SectionEyebrow dotColor="#10B981" className="mb-3 justify-center">
+              06 · Interactive Tour
+            </SectionEyebrow>
+            <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#111317]">
+              Explore what CodeLens brings together
+            </h2>
+          </div>
+          <AboutCarousel />
+        </div>
+      </section>
 
-          <div className="grid md:grid-cols-3 lg:grid-cols-5 gap-6">
+      {/* Values */}
+      <section className="px-6 sm:px-10 lg:px-16 py-16 sm:py-20 bg-[#F7F5F0] border-y border-[#E5E0D5]">
+        <div className="max-w-6xl mx-auto">
+          <div className="text-center max-w-xl mx-auto mb-10">
+            <SectionEyebrow dotColor="#D97706" className="mb-3 justify-center">
+              07 · Core Values
+            </SectionEyebrow>
+            <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#111317]">
+              Principles behind every release
+            </h2>
+          </div>
 
-            {values.map((value) => (
+          {/* Flush 5-Cell Horizontal Spec Strip */}
+          <div className="border border-stone-200/90 bg-stone-200/90 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-px">
+            {values.map((v, idx) => (
               <div
-                key={value}
-                className="bg-white border rounded-none p-8 text-center font-bold hover:bg-black hover:text-white transition"
+                key={v.label}
+                className="bg-white p-5 sm:p-6 flex flex-col justify-between text-left"
               >
-                {value}
+                <span className="font-mono text-[11px] font-semibold text-[#6E7685] tabular-nums mb-4">
+                  {String(idx + 1).padStart(2, "0")}
+                </span>
+                <div>
+                  <p className="font-display text-base font-bold text-[#111317] mb-1.5">
+                    {v.label}
+                  </p>
+                  <p className="text-xs text-[#525866] leading-relaxed">{v.desc}</p>
+                </div>
               </div>
             ))}
-
           </div>
-
         </div>
       </section>
 
-      {/* COMMUNITY */}
-      <section className="bg-black text-white py-20 px-6 sm:px-10 lg:px-16">
+      {/* Community + CTA */}
+      <section className="px-6 sm:px-10 lg:px-16 py-16 sm:py-24">
+        <div className="max-w-5xl mx-auto">
+          <DitherMistPlate
+            palette="obsidian-ember"
+            className="rounded-none border border-white/10 plate-shadow-lg"
+          >
+            <div className="p-7 sm:p-10 text-center">
+              <div className="relative z-10 max-w-2xl mx-auto">
+                <div className="inline-flex items-center gap-2 rounded-none border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-slate-200 mb-6">
+                  <Sparkles className="h-3.5 w-3.5 text-[#F15A29]" />
+                  Open Source &amp; Community Driven
+                </div>
 
-        <div className="max-w-7xl mx-auto text-center">
-          <p className="uppercase tracking-[0.3em] text-xs text-zinc-500 mb-3">
-            07 /
-          </p>
-          <h2 className="text-6xl font-black mb-8">
-            Community Driven Development
-          </h2>
+                <h2 className="font-display text-2xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white mb-5">
+                  Start your learning journey with CodeLens.
+                </h2>
 
-          <p className="text-zinc-300 text-lg leading-8 max-w-3xl mx-auto mb-16">
-            CodeLens evolves through feedback, collaboration, and
-            contributions from learners and developers around the world.
-          </p>
+                <p className="text-slate-300 text-base sm:text-lg leading-relaxed mb-8">
+                  Explore the platform, connect your profiles, and help shape the
+                  future of open-source developer analytics.
+                </p>
 
-          <div className="grid md:grid-cols-3 gap-6">
+                <div className="grid grid-cols-3 gap-3 max-w-md mx-auto mb-9">
+                  {[
+                    { icon: Layers, label: "Open Source" },
+                    { icon: Users, label: "Collaboration" },
+                    { icon: Sparkles, label: "Innovation" },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <div
+                        key={item.label}
+                        className="rounded-none border border-white/10 bg-white/5 px-3 py-3 flex flex-col items-center gap-1.5"
+                      >
+                        <Icon className="h-4 w-4 text-slate-200" />
+                        <span className="text-xs font-medium text-slate-300">{item.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
 
-            <div className="border border-zinc-700 rounded-none p-8">
-              Open Source
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <Button as={Link} to="/explore" variant="coral" size="lg">
+                    Explore Platform
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    as="a"
+                    href="https://github.com/kunalverma2512/CodeLens"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    variant="ink-ghost"
+                    size="lg"
+                  >
+                    View on GitHub
+                  </Button>
+                </div>
+              </div>
             </div>
-
-            <div className="border border-zinc-700 rounded-none p-8">
-              Collaboration
-            </div>
-
-            <div className="border border-zinc-700 rounded-none p-8">
-              Innovation
-            </div>
-
-          </div>
-
+          </DitherMistPlate>
         </div>
-
       </section>
-
-      {/* CTA */}
-      <section className="py-20 px-6 sm:px-10 lg:px-16 text-center">
-        <p className="uppercase tracking-[0.3em] text-xs text-zinc-500 mb-3">
-          08 /
-        </p>
-        <h2 className="text-6xl font-black mb-6">
-          Start Your Learning Journey
-        </h2>
-
-        <p className="text-zinc-600 text-lg mb-10">
-          Explore CodeLens and unlock consistent growth.
-        </p>
-
-        <Link
-          to="/explore"
-          className="inline-block px-10 py-4 bg-black text-white rounded-none font-semibold hover:opacity-90"
-        >
-          Explore Platform
-        </Link>
-
-      </section>
-
     </div>
   );
 }

@@ -1,18 +1,178 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { Activity, GitBranch, Sparkles, Code2, ArrowRight } from "lucide-react";
+import { SectionEyebrow } from "../ui/Primitives";
+
+const FEATURES = [
+  {
+    index: "01",
+    to: "/codeforces",
+    icon: Activity,
+    iconWrap: "bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8]",
+    label: "Codeforces",
+    labelColor: "#2563EB",
+    accentBar: "#2563EB",
+    title: "Codeforces Telemetry",
+    description:
+      "Inspect your rating curve, submission verdicts, problem difficulty spread, and tag coverage directly from the public Codeforces API.",
+    cta: "Open analytics",
+  },
+  {
+    index: "02",
+    to: "/github",
+    icon: GitBranch,
+    iconWrap: "bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857]",
+    label: "GitHub",
+    labelColor: "#059669",
+    accentBar: "#10B981",
+    title: "GitHub Intelligence",
+    description:
+      "Follow commit cadence, repository languages, and public contribution streaks through a minimal read-only GitHub OAuth connection.",
+    cta: "Inspect activity",
+  },
+  {
+    index: "03",
+    to: "/apex-ai",
+    icon: Sparkles,
+    iconWrap: "bg-[#FFF1EC] border border-[#FCD9CC] text-[#C2410C]",
+    label: "APEX AI",
+    labelColor: "#F15A29",
+    accentBar: "#F15A29",
+    title: "APEX AI Coaching",
+    description:
+      "Turn real performance gaps and recent coding activity into structured, time-boxed practice milestones powered by Google Gemini.",
+    cta: "Launch APEX",
+  },
+  {
+    index: "04",
+    to: "/practice",
+    icon: Code2,
+    iconWrap: "bg-[#FEF7E0] border border-[#FDE68A] text-[#B45309]",
+    label: "Practice",
+    labelColor: "#D97706",
+    accentBar: "#D97706",
+    title: "Practice Arena",
+    description:
+      "Filter the live Codeforces problemset by rating bands and topic tags, jump in with Surprise Me, and open problems straight on Codeforces.",
+    cta: "Browse problemset",
+  },
+];
+
 export default function FeatureGrid() {
+  const [activeIdx, setActiveIdx] = useState(0);
+
   return (
-    <div className="w-full px-4 sm:px-6 py-16 sm:py-20 md:py-32 min-h-screen flex flex-col justify-center items-center border-b-4 border-black bg-white overflow-hidden">
-      <div className="w-full max-w-7xl mx-auto">
-        <h2 className="text-3xl sm:text-6xl lg:text-7xl font-black uppercase tracking-tighter text-black mb-12 sm:mb-16 text-center leading-none">Core Telemetry</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 md:gap-12 w-full">
-          {['Unified Metrics', 'AI Guidance', 'Actionable Roadmap'].map((feature, idx) => (
-            <div key={idx} className="border-4 border-black p-6 sm:p-10 shadow-[4px_4px_0_0_rgba(0,0,0,1)] sm:shadow-[8px_8px_0_0_rgba(0,0,0,1)] md:hover:-translate-y-2 md:hover:shadow-[16px_16px_0_0_rgba(0,0,0,1)] transition-transform bg-white w-full">
-              <h3 className="text-xl sm:text-2xl md:text-3xl font-black uppercase tracking-tighter text-black mb-4 sm:mb-6 leading-none">{feature}</h3>
-              <p className="font-bold text-black uppercase tracking-widest text-xs sm:text-sm leading-relaxed">
-                Experience unparalleled clarity through data aggregation and structural logic engineered for maximum impact.
-              </p>
-            </div>
-          ))}
-        </div>
+    <div className="w-full">
+      <div className="max-w-2xl mb-10">
+        <SectionEyebrow dotColor="#2563EB" className="mb-2.5">
+          What is inside
+        </SectionEyebrow>
+        <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#111317] leading-tight">
+          Four connected surfaces,{" "}
+          <span className="font-bold text-[#525866]">zero clutter.</span>
+        </h2>
+      </div>
+
+      {/* Interactive Expanding Spines — flush 0px architectural band */}
+      <div
+        className="w-full border border-stone-200/90 bg-white flex flex-col lg:flex-row divide-y lg:divide-y-0 lg:divide-x divide-stone-200/90 lg:min-h-[300px]"
+      >
+        {FEATURES.map((item, idx) => {
+          const Icon = item.icon;
+          const isActive = idx === activeIdx;
+
+          return (
+            <Link
+              key={item.title}
+              to={item.to}
+              data-active={isActive ? "true" : "false"}
+              onMouseEnter={() => setActiveIdx(idx)}
+              onFocus={() => setActiveIdx(idx)}
+              onClick={() => setActiveIdx(idx)}
+              className={`group relative rounded-none flex flex-col justify-between p-5 sm:p-6 overflow-hidden transition-[flex-grow,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#111317] ${
+                isActive
+                  ? "bg-white lg:flex-[2.2]"
+                  : "bg-[#FAF9F6] hover:bg-white lg:flex-[1]"
+              }`}
+            >
+              {/* Top row: index + icon */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-xs font-semibold tabular-nums text-[#6E7685]">
+                    {item.index}
+                  </span>
+                  <span
+                    className={`font-mono text-[11px] font-semibold uppercase tracking-[0.12em] ${
+                      isActive ? "inline" : "inline lg:hidden"
+                    }`}
+                    style={{ color: item.labelColor }}
+                  >
+                    {item.label}
+                  </span>
+                </div>
+
+                <div
+                  className={`w-9 h-9 rounded-none flex items-center justify-center shrink-0 transition-colors ${item.iconWrap}`}
+                >
+                  <Icon className="w-4 h-4" />
+                </div>
+              </div>
+
+              {/* Collapsed desktop spine label */}
+              <div
+                className={`hidden ${
+                  isActive ? "lg:hidden" : "lg:flex"
+                } flex-1 flex-col justify-end pt-8 min-w-0`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full mb-3 shrink-0"
+                  style={{ backgroundColor: item.accentBar }}
+                  aria-hidden="true"
+                />
+                <span className="font-display text-base font-bold tracking-tight text-[#111317] whitespace-nowrap">
+                  {item.label}
+                </span>
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6E7685] mt-1">
+                  Inspect →
+                </span>
+              </div>
+
+              {/* Expanded content (always shown on mobile/tablet; revealed when active on desktop) */}
+              <div
+                className={`${
+                  isActive ? "flex" : "flex lg:hidden"
+                } flex-col justify-end pt-8 lg:pt-12 max-w-md`}
+              >
+                <div className="flex items-center gap-2 mb-2">
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: item.accentBar }}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em]"
+                    style={{ color: item.labelColor }}
+                  >
+                    Surface {item.index}
+                  </span>
+                </div>
+
+                <h3 className="font-display text-xl sm:text-2xl font-bold text-[#111317] tracking-tight mb-2.5">
+                  {item.title}
+                </h3>
+
+                <p className="text-sm text-[#525866] leading-relaxed mb-6">
+                  {item.description}
+                </p>
+
+                <div className="mt-auto inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-[#111317] group-hover:text-[#F15A29] transition-colors">
+                  <span>{item.cta}</span>
+                  <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1 motion-reduce:transition-none" />
+                </div>
+              </div>
+            </Link>
+          );
+        })}
       </div>
     </div>
   );

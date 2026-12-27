@@ -1,5 +1,8 @@
 import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
+import { X, ArrowUpRight } from "lucide-react";
+import { LensCompanion } from "../illustrations/CodeLensArt";
+import { Badge } from "./Primitives";
 
 export default function ComingSoonModal({ isOpen, onClose, featureName }) {
   const closeButtonRef = useRef(null);
@@ -8,13 +11,8 @@ export default function ComingSoonModal({ isOpen, onClose, featureName }) {
   useEffect(() => {
     if (!isOpen) return;
 
-    // Store the element that was focused before modal opened
     const previouslyFocused = document.activeElement;
-
-    // Prevent background scroll
     document.body.style.overflow = "hidden";
-
-    // Focus the close button when modal opens
     closeButtonRef.current?.focus();
 
     const handleKeyDown = (e) => {
@@ -23,7 +21,6 @@ export default function ComingSoonModal({ isOpen, onClose, featureName }) {
         return;
       }
 
-      // Focus trap — keep Tab inside modal
       if (e.key === "Tab" && modalRef.current) {
         const focusable = modalRef.current.querySelectorAll(
           'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
@@ -34,13 +31,11 @@ export default function ComingSoonModal({ isOpen, onClose, featureName }) {
         if (e.shiftKey) {
           if (document.activeElement === first) {
             e.preventDefault();
-            last.focus();
+            last?.focus();
           }
-        } else {
-          if (document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-          }
+        } else if (document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
         }
       }
     };
@@ -49,10 +44,8 @@ export default function ComingSoonModal({ isOpen, onClose, featureName }) {
 
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      // Restore background scroll
       document.body.style.overflow = "";
-      // Restore focus to the element that opened the modal
-      if (previouslyFocused) {
+      if (previouslyFocused && typeof previouslyFocused.focus === "function") {
         previouslyFocused.focus();
       }
     };
@@ -62,7 +55,7 @@ export default function ComingSoonModal({ isOpen, onClose, featureName }) {
 
   return (
     <div
-      className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 px-4"
+      className="fixed inset-0 bg-[#111317]/50 backdrop-blur-[2px] flex items-center justify-center z-[60] px-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -71,51 +64,47 @@ export default function ComingSoonModal({ isOpen, onClose, featureName }) {
     >
       <div
         ref={modalRef}
-        className="relative w-full max-w-lg bg-white border-4 border-black shadow-[16px_16px_0_0_rgba(0,0,0,1)] p-8 sm:p-10"
+        className="relative w-full max-w-md bg-white rounded-none border border-stone-200 popover-shadow p-7 sm:p-9"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Close button */}
         <button
           ref={closeButtonRef}
           onClick={onClose}
           aria-label="Close"
-          className="absolute top-4 right-4 w-9 h-9 border-2 border-black flex items-center justify-center hover:bg-black hover:text-white transition-colors duration-150"
+          className="absolute top-5 right-5 w-9 h-9 rounded-none border border-stone-200 flex items-center justify-center text-stone-500 hover:text-[#111317] hover:bg-[#F7F5F0] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29]"
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
+          <X size={16} strokeWidth={2} />
         </button>
 
-        {/* Status badge */}
-        <span className="inline-block text-[10px] font-black tracking-widest border-2 border-black px-2 py-1 mb-6">
-          COMING SOON
-        </span>
+        <div className="mb-5 flex items-center gap-4">
+          <LensCompanion className="w-14 h-14 shrink-0" />
+          <div>
+            <Badge tone="coral" className="mb-2">
+              In Progress
+            </Badge>
+            <h2
+              id="coming-soon-title"
+              className="text-2xl font-bold tracking-tight text-[#111317] leading-tight"
+            >
+              {featureName}
+            </h2>
+          </div>
+        </div>
 
-        {/* Title */}
-        <h2
-          id="coming-soon-title"
-          className="text-3xl sm:text-4xl font-black uppercase tracking-tighter leading-none text-black mb-4"
-        >
-          {featureName}
-        </h2>
-
-        {/* Description */}
         <p
           id="coming-soon-desc"
-          className="text-sm font-bold text-black uppercase tracking-wide leading-relaxed mb-8"
+          className="text-sm text-[#525866] leading-relaxed mb-7"
         >
-          We're building this out. CodeLens unifies your competitive
-          programming journey across GitHub, LeetCode &amp; Codeforces —
-          with AI-driven insights, zero noise. Check back soon, or explore
-          what's already live below.
+          We are crafting this thoughtfully. CodeLens unifies your competitive
+          programming progress across GitHub, Codeforces, and AI coaching —
+          with clear signal and zero noise.
         </p>
 
-        {/* Quick links */}
-        <div className="flex flex-col gap-4 border-t-4 border-black pt-6">
-          <h3 className="text-xs font-black uppercase tracking-[0.2em] text-black">
+        <div className="border-t border-stone-200 pt-5">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6E7685] mb-3">
             In the meantime, explore
-          </h3>
-          <div className="flex flex-wrap gap-4">
+          </p>
+          <div className="flex flex-wrap gap-2">
             {[
               { to: "/explore", label: "Explore" },
               { to: "/faq", label: "FAQ" },
@@ -125,9 +114,10 @@ export default function ComingSoonModal({ isOpen, onClose, featureName }) {
                 key={l.to}
                 to={l.to}
                 onClick={onClose}
-                className="text-sm font-black uppercase tracking-widest text-black hover:underline underline-offset-8 decoration-[3px] hover:opacity-60 transition-opacity"
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-none bg-[#F7F5F0] hover:bg-[#EFEBE2] text-sm font-medium text-[#111317] transition-colors"
               >
-                {l.label} →
+                {l.label}
+                <ArrowUpRight size={14} className="text-[#525866]" />
               </Link>
             ))}
           </div>

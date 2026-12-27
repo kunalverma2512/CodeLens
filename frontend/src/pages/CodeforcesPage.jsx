@@ -1,292 +1,556 @@
-import { useState } from "react";
+import { createElement, useMemo, useState } from "react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  BarChart3,
+  Building2,
+  Clock,
+  ExternalLink,
+  Flame,
+  Loader2,
+  MapPin,
+  RefreshCw,
+  TrendingUp,
+  Trophy,
+  Unlink,
+  X,
+} from "lucide-react";
 import { useCodeforces } from "../hooks/useCodeforces";
 import VerifyModal from "../components/codeforces/VerifyModal";
+import RatingChart from "../components/codeforces/RatingChart";
+import ActivityHeatmap from "../components/codeforces/ActivityHeatmap";
+import SubmissionsTable from "../components/codeforces/SubmissionsTable";
+import { Button, Plate, SectionEyebrow } from "../components/ui/Primitives";
+import DitherMistPlate from "../components/plates/DitherMistPlate";
+import MagneticMatrixPlate from "../components/plates/MagneticMatrixPlate";
+import { OdometerValue } from "../components/plates/TactilePrimitives";
 
-// ── Rank colour helper ───────────────────────────────────────────────────────
+// ── Official Codeforces Rank Colors (exact lowercase lookup) ─────────────────
 const RANK_COLORS = {
-  "legendary grandmaster": "text-red-600",
-  "international grandmaster": "text-red-500",
-  grandmaster: "text-red-400",
-  "international master": "text-orange-500",
-  master: "text-orange-400",
-  "candidate master": "text-purple-600",
-  expert: "text-blue-600",
-  specialist: "text-cyan-600",
-  pupil: "text-green-600",
-  newbie: "text-gray-600",
-  unrated: "text-gray-400",
+  "legendary grandmaster": {
+    text: "text-[#FF0000]",
+    dot: "#FF0000",
+    bg: "bg-white",
+  },
+  "international grandmaster": {
+    text: "text-[#FF2222]",
+    dot: "#FF2222",
+    bg: "bg-white",
+  },
+  grandmaster: {
+    text: "text-[#FF3333]",
+    dot: "#FF3333",
+    bg: "bg-white",
+  },
+  "international master": {
+    text: "text-[#FF8C00]",
+    dot: "#FF8C00",
+    bg: "bg-white",
+  },
+  master: {
+    text: "text-[#FF8C00]",
+    dot: "#FF8C00",
+    bg: "bg-white",
+  },
+  "candidate master": {
+    text: "text-[#AA00AA]",
+    dot: "#AA00AA",
+    bg: "bg-white",
+  },
+  expert: {
+    text: "text-[#0000FF]",
+    dot: "#2563EB",
+    bg: "bg-white",
+  },
+  specialist: {
+    text: "text-[#03A89E]",
+    dot: "#03A89E",
+    bg: "bg-white",
+  },
+  pupil: {
+    text: "text-[#008000]",
+    dot: "#16A34A",
+    bg: "bg-white",
+  },
+  newbie: {
+    text: "text-[#808080]",
+    dot: "#808080",
+    bg: "bg-white",
+  },
+  unrated: {
+    text: "text-[#6E7685]",
+    dot: "#94A3B8",
+    bg: "bg-white/95",
+  },
 };
 
-const rankColor = (rank = "") =>
-  RANK_COLORS[rank.toLowerCase()] || "text-black";
+const getRankStyle = (rank = "") =>
+  RANK_COLORS[rank.toLowerCase()] || RANK_COLORS.unrated;
 
-// ── Sub-components ────────────────────────────────────────────────────────────
+const toPlainObject = (val) => {
+  if (!val) return {};
+  if (val instanceof Map) return Object.fromEntries(val);
+  return val;
+};
 
-function StatCard({ label, value, sub }) {
-  return (
-    <div className="border-[4px] border-black p-6 shadow-[6px_6px_0_0_rgba(0,0,0,1)] bg-white flex flex-col justify-between h-full">
-      <span className="text-xs font-black uppercase tracking-widest text-gray-500 mb-2">{label}</span>
-      <span className="text-4xl sm:text-5xl font-black tracking-tighter leading-none">{value ?? "—"}</span>
-      {sub && <span className="text-xs font-bold uppercase tracking-widest text-gray-500 mt-2">{sub}</span>}
-    </div>
-  );
-}
+// Authentic Codeforces rating tier colors for difficulty histogram
+const DIFFICULTY_TIERS = [
+  { label: "<1200", color: "#10B981" },
+  { label: "1200–1399", color: "#0891B2" },
+  { label: "1400–1599", color: "#2563EB" },
+  { label: "1600–1899", color: "#7C3AED" },
+  { label: "1900–2099", color: "#D97706" },
+  { label: "2100+", color: "#E11D48" },
+];
 
-/** Heatmap: renders a 52-week grid from dailyActivity map (pure UTC keys — DST safe) */
-function ActivityHeatmap({ dailyActivity = {} }) {
-  const now = new Date();
-  const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const DAY_MS = 86_400_000;
-  const weeks = [];
+const getDifficultyTierColor = (ratingKey) => {
+  if (ratingKey === "unrated") return "#64748B";
+  if (ratingKey === "2500plus") return "#E11D48";
+  const r = parseInt(ratingKey, 10);
+  if (!Number.isFinite(r)) return "#64748B";
+  if (r < 1200) return "#10B981";
+  if (r < 1400) return "#0891B2";
+  if (r < 1600) return "#2563EB";
+  if (r < 1900) return "#7C3AED";
+  if (r < 2100) return "#D97706";
+  return "#E11D48";
+};
 
-  // Build 52 weeks × 7 days
-  for (let w = 51; w >= 0; w--) {
-    const week = [];
-    for (let d = 6; d >= 0; d--) {
-      const key = new Date(todayUtcMs - (w * 7 + d) * DAY_MS).toISOString().slice(0, 10);
-      week.push({ key, count: dailyActivity[key] || 0 });
-    }
-    weeks.push(week);
-  }
-
-  const getIntensity = (count) => {
-    if (count === 0) return "bg-gray-100 border-gray-200";
-    if (count <= 2)  return "bg-gray-400 border-gray-500";
-    if (count <= 5)  return "bg-gray-600 border-gray-700";
-    if (count <= 10) return "bg-gray-800 border-gray-900";
-    return "bg-black border-black";
-  };
-
-  return (
-    <div>
-      <div className="overflow-x-auto pb-2">
-        <div className="flex gap-1 min-w-max">
-          {weeks.map((week, wi) => (
-            <div key={wi} className="flex flex-col gap-1">
-              {week.map(({ key, count }) => (
-                <div
-                  key={key}
-                  title={`${key}: ${count} submission${count !== 1 ? "s" : ""}`}
-                  className={`w-3 h-3 border ${getIntensity(count)}`}
-                />
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-      {/* Legend */}
-      <div className="flex items-center gap-2 mt-3">
-        <span className="text-xs font-black uppercase tracking-widest text-gray-500">Less</span>
-        {["bg-gray-100","bg-gray-400","bg-gray-600","bg-gray-800","bg-black"].map((c,i) => (
-          <div key={i} className={`w-3 h-3 border border-black ${c}`} />
-        ))}
-        <span className="text-xs font-black uppercase tracking-widest text-gray-500">More</span>
-      </div>
-    </div>
-  );
-}
-
-/** Simple SVG line chart for rating history */
-function RatingChart({ history = [] }) {
-  if (!history.length) return (
-    <div className="border-[4px] border-black p-8 text-center">
-      <p className="font-black uppercase tracking-widest text-gray-400">No contest history yet.</p>
-    </div>
-  );
-
-  const W = 800, H = 260, PAD = 40;
-  const ratings = history.map(h => h.newRating);
-  const minR = Math.min(...ratings) - 50;
-  const maxR = Math.max(...ratings) + 50;
-
-  const toX = (i) =>
-    history.length <= 1 ? W / 2 : PAD + (i / (history.length - 1)) * (W - 2 * PAD);
-  const toY = (r) =>
-    maxR === minR ? H / 2 : H - PAD - ((r - minR) / (maxR - minR)) * (H - 2 * PAD);
-
-  const points = history.map((h, i) => `${toX(i)},${toY(h.newRating)}`).join(" ");
-
-  return (
-    <div className="w-full overflow-x-auto">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[500px]">
-        {/* Grid lines */}
-        {[0, 0.25, 0.5, 0.75, 1].map((t, i) => {
-          const y = PAD + t * (H - 2 * PAD);
-          const r = Math.round(maxR - t * (maxR - minR));
-          return (
-            <g key={i}>
-              <line x1={PAD} y1={y} x2={W - PAD} y2={y} stroke="#e5e5e5" strokeWidth="1" />
-              <text x={PAD - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#999" fontFamily="monospace">{r}</text>
-            </g>
-          );
-        })}
-
-        {/* Rating line */}
-        <polyline
-          points={points}
-          fill="none"
-          stroke="black"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-
-        {/* Data points */}
-        {history.map((h, i) => (
-          <circle
-            key={i}
-            cx={toX(i)}
-            cy={toY(h.newRating)}
-            r="4"
-            fill="black"
-            className="cursor-pointer"
-          >
-            <title>{h.contestName}: {h.oldRating} → {h.newRating} (#{h.rank})</title>
-          </circle>
-        ))}
-      </svg>
-    </div>
-  );
-}
-
-/** Top tags bar chart */
-function TagsChart({ byTag = {} }) {
-  const sorted = Object.entries(byTag).sort((a, b) => b[1] - a[1]).slice(0, 12);
-  if (!sorted.length) return null;
-  const max = sorted[0][1];
-
-  return (
-    <div className="space-y-3">
-      {sorted.map(([tag, count]) => (
-        <div key={tag} className="flex items-center gap-4">
-          <span className="text-xs font-black uppercase tracking-widest w-36 flex-shrink-0 text-right text-gray-700">
-            {tag}
-          </span>
-          <div className="flex-1 bg-gray-100 border-[2px] border-black h-6 relative">
-            <div
-              className="bg-black h-full transition-all duration-700"
-              style={{ width: `${(count / max) * 100}%` }}
-            />
-          </div>
-          <span className="text-xs font-black w-8 text-gray-700">{count}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** Recent submissions table */
-function SubmissionsTable({ submissions = [] }) {
-  const verdictStyle = (v) => {
-    if (v === "OK") return "bg-black text-white";
-    if (v === "WRONG_ANSWER") return "bg-gray-800 text-white";
-    if (v === "TIME_LIMIT_EXCEEDED") return "bg-gray-600 text-white";
-    return "bg-gray-300 text-black";
-  };
-  const verdictLabel = (v) => {
-    const map = {
-      OK: "AC",
-      WRONG_ANSWER: "WA",
-      TIME_LIMIT_EXCEEDED: "TLE",
-      RUNTIME_ERROR: "RTE",
-      COMPILATION_ERROR: "CE",
-      MEMORY_LIMIT_EXCEEDED: "MLE",
-    };
-    return map[v] || v?.slice(0, 6) || "?";
-  };
-
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse min-w-[600px]">
-        <thead>
-          <tr className="border-b-[4px] border-black">
-            {["#","Problem","Rating","Tags","Language","Verdict","Time"].map(h => (
-              <th key={h} className="text-left py-3 px-4 text-xs font-black uppercase tracking-widest text-gray-600">{h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {submissions.slice(0, 25).map((sub, i) => (
-            <tr key={sub.submissionId || i} className="border-b-[2px] border-gray-200 hover:bg-gray-50 transition-colors">
-              <td className="py-3 px-4 text-xs font-black text-gray-400">{i + 1}</td>
-              <td className="py-3 px-4">
-                <span className="font-black text-sm uppercase tracking-tight">
-                  {sub.problem?.index} — {sub.problem?.name || "Unknown"}
-                </span>
-              </td>
-              <td className="py-3 px-4 font-black text-sm">
-                {sub.problem?.rating || "—"}
-              </td>
-              <td className="py-3 px-4">
-                <div className="flex flex-wrap gap-1">
-                  {(sub.problem?.tags || []).slice(0, 2).map(t => (
-                    <span key={t} className="text-xs border-[2px] border-black px-2 py-0.5 font-bold uppercase tracking-wide">{t}</span>
-                  ))}
-                </div>
-              </td>
-              <td className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-gray-600">
-                {sub.programmingLanguage?.split(" ")[0] || "—"}
-              </td>
-              <td className="py-3 px-4">
-                <span className={`text-xs font-black uppercase tracking-widest px-2 py-1 ${verdictStyle(sub.verdict)}`}>
-                  {verdictLabel(sub.verdict)}
-                </span>
-              </td>
-              <td className="py-3 px-4 text-xs font-bold text-gray-500 font-mono">
-                {sub.creationTimeSeconds
-                  ? new Date(sub.creationTimeSeconds * 1000).toLocaleDateString()
-                  : "—"}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// ── Not Connected State ───────────────────────────────────────────────────────
+// ── Sub-components ───────────────────────────────────────────────────────────
 
 function NotConnectedPage({ onOpenModal }) {
   return (
-    <div className="min-h-screen bg-white flex flex-col items-center justify-center px-6 py-20">
-      <div className="max-w-3xl w-full text-center">
-        <div className="text-8xl sm:text-[12rem] font-black tracking-tighter leading-none text-gray-100 select-none mb-8">CF</div>
-        <h1 className="text-4xl sm:text-6xl font-black uppercase tracking-tighter leading-none mb-6">
-          Codeforces<br />Not Connected
-        </h1>
-        <p className="text-base sm:text-lg font-bold uppercase tracking-widest text-gray-500 mb-12 max-w-xl mx-auto leading-relaxed">
-          Link your Codeforces account to unlock rating history, problem analytics, activity heatmap, and AI-backed growth insights.
-        </p>
-        <button
-          onClick={onOpenModal}
-          className="px-12 py-6 bg-black text-white text-xl font-black uppercase tracking-widest border-[4px] border-black hover:bg-gray-900 transition-colors shadow-[8px_8px_0_0_rgba(0,0,0,0.2)]"
-        >
-          Connect Codeforces →
-        </button>
+    <div className="flex-1 w-full bg-white px-4 sm:px-6 py-10 sm:py-16 flex flex-col items-center justify-center">
+      <DitherMistPlate
+        palette="obsidian-ember"
+        className="w-full max-w-4xl rounded-none border border-white/10 plate-shadow-lg mb-8 sm:mb-10"
+      >
+        <div className="px-6 sm:px-10 lg:px-12 py-12 sm:py-16 text-center flex flex-col items-center text-slate-50">
+          {/* Dark-native architectural icon frame */}
+          <div className="relative w-20 h-20 rounded-none bg-white/[0.06] border border-white/15 ring-8 ring-white/[0.03] flex items-center justify-center mb-7">
+            <span
+              aria-hidden="true"
+              className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#F15A29] shadow-[0_0_10px_#F15A29]"
+            />
+            <TrendingUp className="w-8 h-8 text-[#93C5FD]" strokeWidth={1.75} />
+          </div>
 
-        {/* Feature preview */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-20">
-          {[
-            { icon: "📈", label: "Rating History" },
-            { icon: "🔥", label: "Activity Heatmap" },
-            { icon: "🧩", label: "Problem Analytics" },
-            { icon: "🏆", label: "Contest Stats" },
-          ].map(({ icon, label }) => (
-            <div key={label} className="border-[4px] border-black p-6 text-center">
-              <div className="text-4xl mb-3">{icon}</div>
-              <p className="font-black uppercase tracking-widest text-xs">{label}</p>
-            </div>
-          ))}
+          <SectionEyebrow dotColor="#F15A29" dark className="mb-3">
+            Codeforces Telemetry
+          </SectionEyebrow>
+
+          <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-white leading-[1.08] mb-4">
+            Connect your{" "}
+            <span className="text-[#93C5FD]">Codeforces</span> profile
+          </h1>
+
+          <p className="text-sm sm:text-base text-slate-200 leading-relaxed max-w-xl mx-auto mb-8">
+            Verify handle ownership in under 30 seconds by temporarily placing a
+            one-time code in your Codeforces Last Name. No password needed — we
+            only read public ratings, contests, and submissions.
+          </p>
+
+          <Button
+            variant="coral"
+            size="lg"
+            onClick={onOpenModal}
+            className="group/cta"
+          >
+            Connect Codeforces
+            <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover/cta:translate-x-1" />
+          </Button>
         </div>
+      </DitherMistPlate>
+
+      {/* Flush Horizontal Metric Spec Strip */}
+      <div className="w-full max-w-4xl border border-stone-200/90 bg-stone-200/90 gap-px grid grid-cols-2 lg:grid-cols-4">
+        {[
+          {
+            icon: TrendingUp,
+            label: "Rating History",
+            hint: "Tier-aware curve",
+            color: "text-[#2563EB]",
+          },
+          {
+            icon: Flame,
+            label: "Activity Heatmap",
+            hint: "52-week UTC grid",
+            color: "text-[#F15A29]",
+          },
+          {
+            icon: BarChart3,
+            label: "Tag Analytics",
+            hint: "Click-to-filter log",
+            color: "text-[#2563EB]",
+          },
+          {
+            icon: Trophy,
+            label: "Contest Stats",
+            hint: "Ranks & verdicts",
+            color: "text-[#D97706]",
+          },
+        ].map((item) => (
+          <div
+            key={item.label}
+            className="bg-white p-5 sm:p-6 flex flex-col items-center text-center gap-2.5 hover:bg-[#FAF9F6] transition-colors"
+          >
+            <span className="w-9 h-9 rounded-none bg-[#F7F5F0] border border-stone-200/90 flex items-center justify-center">
+              {createElement(item.icon, {
+                className: `w-4 h-4 ${item.color}`,
+              })}
+            </span>
+            <span className="text-xs font-semibold text-[#111317]">
+              {item.label}
+            </span>
+            <span className="text-[11px] font-mono text-[#6E7685]">{item.hint}</span>
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
-// ── Main Page ─────────────────────────────────────────────────────────────────
+function ProfileHero({ profile, syncing, onRefresh, onDisconnect }) {
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  const rankStyle = getRankStyle(profile?.rank);
+  const showAvatar = Boolean(profile?.avatar) && !avatarFailed;
+  const initials = (profile?.handle || "CF").slice(0, 2).toUpperCase();
+
+  return (
+    <MagneticMatrixPlate
+      theme="cobalt-light"
+      className="rounded-none border border-stone-200/90 plate-shadow p-6 sm:p-8 lg:p-10"
+    >
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        {/* Identity */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0">
+          {showAvatar ? (
+            <img
+              src={profile.avatar}
+              alt={`${profile.handle} avatar`}
+              onError={() => setAvatarFailed(true)}
+              className="w-20 h-20 sm:w-24 sm:h-24 rounded-none object-cover border border-stone-200 bg-white shadow-xs shrink-0"
+            />
+          ) : (
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-none bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center font-mono text-2xl font-bold text-[#1D4ED8] shadow-xs shrink-0">
+              {initials}
+            </div>
+          )}
+
+          <div className="min-w-0">
+            <SectionEyebrow dotColor="#2563EB" className="mb-2">
+              Connected Handle
+            </SectionEyebrow>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="font-mono text-2xl sm:text-4xl font-bold tracking-tight text-[#111317] break-all">
+                {profile?.handle}
+              </h1>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-none border border-stone-200/90 px-3 py-1 text-xs font-bold capitalize shadow-2xs ${rankStyle.bg} ${rankStyle.text}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: rankStyle.dot }}
+                />
+                {profile?.rank || "Unrated"}
+              </span>
+            </div>
+
+            {/* Metadata row */}
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#525866]">
+              {profile?.handle && (
+                <a
+                  href={`https://codeforces.com/profile/${encodeURIComponent(profile.handle)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[#2563EB] hover:text-[#111317] transition-colors font-medium"
+                >
+                  codeforces.com/profile
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+              {profile?.country && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#6E7685]" />
+                  {profile.country}
+                </span>
+              )}
+              {profile?.organization && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-[#6E7685]" />
+                  <span className="truncate max-w-[260px]">
+                    {profile.organization}
+                  </span>
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Live Rating Callout + Actions */}
+        <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row sm:items-center lg:items-end xl:items-center gap-4 shrink-0">
+          <div className="rounded-none bg-white/85 backdrop-blur-xs border border-stone-200/90 px-4 py-2.5 flex items-baseline gap-2.5 shadow-2xs">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6E7685]">
+              Live Rating
+            </span>
+            <OdometerValue
+              value={typeof profile?.rating === "number" ? profile.rating : null}
+              className="font-mono text-2xl font-bold tracking-tight text-[#111317]"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={onRefresh}
+              disabled={syncing}
+            >
+              <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "Syncing..." : "Refresh"}
+            </Button>
+
+            {!confirmDisconnect ? (
+              <Button
+                variant="ghost"
+                size="md"
+                onClick={() => setConfirmDisconnect(true)}
+                className="text-[#525866] hover:text-[#BE123C] hover:bg-[#FFF1F2] bg-white/75"
+              >
+                <Unlink className="w-4 h-4" />
+                Disconnect
+              </Button>
+            ) : (
+              <div className="inline-flex flex-wrap items-center gap-2 rounded-none bg-[#FFF1F2] border border-[#FECDD3] p-1">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setConfirmDisconnect(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    setConfirmDisconnect(false);
+                    onDisconnect();
+                  }}
+                >
+                  Confirm Disconnect
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Footer sync metadata */}
+      {profile?.lastSyncedAt && (
+        <div className="mt-6 pt-4 border-t border-stone-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6E7685]">
+          <span className="inline-flex items-center gap-1.5 font-mono">
+            <Clock className="w-3.5 h-3.5" />
+            Last synced: {new Date(profile.lastSyncedAt).toLocaleString()}
+          </span>
+          {profile?.maxRank && (
+            <span className="capitalize">
+              Peak rank:{" "}
+              <strong className="text-[#111317] font-semibold">
+                {profile.maxRank}
+              </strong>
+            </span>
+          )}
+        </div>
+      )}
+    </MagneticMatrixPlate>
+  );
+}
+
+function TagsChart({ byTag = {}, selectedTag, onToggleTag }) {
+  const [hoveredTag, setHoveredTag] = useState(null);
+
+  const sorted = useMemo(() => {
+    const entries = Object.entries(toPlainObject(byTag)).filter(
+      ([, v]) => Number(v) > 0
+    );
+    return entries.sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, 12);
+  }, [byTag]);
+
+  if (!sorted.length) {
+    return (
+      <p className="text-sm text-[#6E7685] py-8 text-center">
+        No tag data recorded yet.
+      </p>
+    );
+  }
+
+  const max = Number(sorted[0][1]) || 1;
+  const total = sorted.reduce((acc, [, v]) => acc + Number(v), 0) || 1;
+
+  return (
+    <div className="space-y-2.5">
+      {sorted.map(([tag, rawCount]) => {
+        const count = Number(rawCount);
+        const pct = Math.max(4, Math.round((count / max) * 100));
+        const share = Math.round((count / total) * 100);
+        const isHovered = hoveredTag === tag;
+        const isSelected = selectedTag === tag;
+
+        return (
+          <button
+            key={tag}
+            type="button"
+            onClick={() => onToggleTag?.(tag)}
+            onMouseEnter={() => setHoveredTag(tag)}
+            onMouseLeave={() => setHoveredTag(null)}
+            aria-pressed={isSelected}
+            className={`w-full text-left rounded-none px-2.5 py-2 -mx-2.5 transition-colors cursor-pointer space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+              isSelected
+                ? "bg-[#EFF6FF] ring-1 ring-[#BFDBFE]"
+                : "hover:bg-[#F7F5F0]/80"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span
+                className={`font-medium capitalize truncate ${
+                  isSelected ? "text-[#1D4ED8] font-semibold" : "text-[#111317]"
+                }`}
+              >
+                {tag}
+              </span>
+              {/* Fixed tabular-nums width prevents layout jitter on hover */}
+              <span className="font-mono tabular-nums text-[#525866] w-20 text-right shrink-0">
+                <strong className={isSelected ? "text-[#1D4ED8]" : "text-[#111317]"}>
+                  {count}
+                </strong>
+                <span
+                  className={`inline-block w-10 text-right transition-opacity duration-150 ${
+                    isHovered || isSelected
+                      ? "opacity-100 text-[#2563EB]"
+                      : "opacity-0"
+                  }`}
+                >
+                  {share}%
+                </span>
+              </span>
+            </div>
+            <div className="h-2.5 w-full rounded-none bg-[#F1F5F9] overflow-hidden">
+              <div
+                className="h-full rounded-none transition-all duration-300"
+                style={{
+                  width: `${pct}%`,
+                  backgroundColor: isSelected
+                    ? "#1D4ED8"
+                    : isHovered
+                      ? "#1D4ED8"
+                      : "#2563EB",
+                }}
+              />
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function DifficultyChart({ byRating = {} }) {
+  const [hoveredBucket, setHoveredBucket] = useState(null);
+
+  const buckets = useMemo(() => {
+    return Object.entries(toPlainObject(byRating))
+      .filter(([, v]) => Number(v) > 0)
+      .sort(([a], [b]) => {
+        if (a === "unrated") return 1;
+        if (b === "unrated") return -1;
+        return parseInt(a, 10) - parseInt(b, 10);
+      });
+  }, [byRating]);
+
+  if (!buckets.length) {
+    return (
+      <p className="text-sm text-[#6E7685] py-8 text-center">
+        No difficulty distribution recorded yet.
+      </p>
+    );
+  }
+
+  const max = Math.max(...buckets.map(([, v]) => Number(v)), 1);
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-3">
+        {buckets.map(([rating, rawCount]) => {
+          const count = Number(rawCount);
+          const pct = Math.max(4, Math.round((count / max) * 100));
+          const label = rating === "2500plus" ? "2500+" : rating;
+          const isHovered = hoveredBucket === rating;
+          const barColor = getDifficultyTierColor(rating);
+
+          return (
+            <div
+              key={rating}
+              onMouseEnter={() => setHoveredBucket(rating)}
+              onMouseLeave={() => setHoveredBucket(null)}
+              className="flex items-center gap-3 group"
+            >
+              <span
+                className={`font-mono text-xs tabular-nums w-16 shrink-0 text-right ${
+                  rating === "unrated"
+                    ? "text-[#6E7685] capitalize"
+                    : "font-semibold text-[#525866]"
+                }`}
+              >
+                {label}
+              </span>
+              <div className="flex-1 h-3 rounded-none bg-[#F1F5F9] overflow-hidden">
+                <div
+                  className="h-full rounded-none transition-all duration-300"
+                  style={{
+                    width: `${pct}%`,
+                    backgroundColor: barColor,
+                    opacity: hoveredBucket && !isHovered ? 0.45 : 1,
+                  }}
+                />
+              </div>
+              <span
+                className="font-mono text-xs tabular-nums w-9 shrink-0 text-right transition-colors font-semibold"
+                style={{ color: isHovered ? barColor : "#525866" }}
+              >
+                {count}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Compact rating tier color key */}
+      <div className="pt-3 border-t border-stone-100 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[10px] font-mono text-[#6E7685]">
+        {DIFFICULTY_TIERS.map((tier) => (
+          <span key={tier.label} className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: tier.color }}
+            />
+            {tier.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Main Page ────────────────────────────────────────────────────────────────
 
 export default function CodeforcesPage() {
   const [modalOpen, setModalOpen] = useState(false);
+  const [selectedTag, setSelectedTag] = useState(null);
 
   const {
     profile,
@@ -308,38 +572,57 @@ export default function CodeforcesPage() {
     disconnect,
   } = useCodeforces();
 
-  // ── Loading ──────────────────────────────────────────────────────────────
+  const handleToggleTag = (tag) => {
+    setSelectedTag((prev) => (prev === tag ? null : tag));
+  };
+
+  // ── Loading ────────────────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white">
-        <div className="flex flex-col items-center gap-6">
-          <div className="w-16 h-16 border-[6px] border-black border-t-transparent animate-spin" />
-          <p className="font-black uppercase tracking-widest text-lg">Loading Codeforces Data...</p>
-        </div>
+      <div className="flex-1 flex flex-col items-center justify-center bg-white py-24 px-6">
+        <div className="w-11 h-11 rounded-full border-[3px] border-stone-200 border-t-[#2563EB] animate-cl-spin mb-4" />
+        <p className="font-display text-sm font-semibold text-[#111317]">
+          Loading Codeforces telemetry…
+        </p>
+        <p className="text-xs text-[#6E7685] mt-1">
+          Fetching ratings, heatmap, and recent verdicts
+        </p>
       </div>
     );
   }
 
-  // ── Not connected ────────────────────────────────────────────────────────
+  // ── Not connected ──────────────────────────────────────────────────────────
   if (!isConnected) {
     return (
-      <>
+      <div className="flex-1 flex flex-col bg-white">
         {isPending && (
-          <div className="bg-black text-white border-b-[4px] border-black px-6 py-4">
-            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
-              <p className="font-black uppercase tracking-widest text-xs sm:text-sm">
-                Pending verification for handle: {pendingHandle || "your account"}
-              </p>
-              <button
+          <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+            <div className="rounded-none bg-[#FEF7E0] border border-[#FDE68A] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-8 h-8 rounded-none bg-white border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
+                  <Clock className="w-4 h-4" />
+                </span>
+                <p className="text-xs sm:text-sm font-medium text-[#78350F]">
+                  Pending verification for handle:{" "}
+                  <strong className="font-mono font-bold text-[#111317]">
+                    {pendingHandle || "your account"}
+                  </strong>
+                </p>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={() => setModalOpen(true)}
-                className="px-5 py-2 bg-white text-black font-black uppercase tracking-widest text-xs hover:bg-gray-200 transition-colors"
               >
-                Resume Verification →
-              </button>
+                Resume Verification
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
             </div>
           </div>
         )}
+
         <NotConnectedPage onOpenModal={() => setModalOpen(true)} />
+
         <VerifyModal
           isOpen={modalOpen}
           onClose={() => setModalOpen(false)}
@@ -351,225 +634,321 @@ export default function CodeforcesPage() {
           connectLoading={connectLoading}
           connectError={connectError}
         />
-      </>
+      </div>
     );
   }
 
+  // ── Connected data prep ────────────────────────────────────────────────────
   const stats = profile?.stats || {};
-  const dailyActivity = stats.dailyActivity
-    ? (stats.dailyActivity instanceof Map
-        ? Object.fromEntries(stats.dailyActivity)
-        : stats.dailyActivity)
-    : {};
-  const byTag = stats.byTag instanceof Map
-    ? Object.fromEntries(stats.byTag)
-    : (stats.byTag || {});
+  const dailyActivity = toPlainObject(stats.dailyActivity);
+  const byTag = toPlainObject(stats.byTag);
+  const byRating = toPlainObject(stats.byRating);
 
-  // ── Connected — full data view ────────────────────────────────────────────
+  const verdictBreakdown = [
+    {
+      code: "AC",
+      count: stats.acceptedSubmissions ?? 0,
+      color: "bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]",
+    },
+    {
+      code: "WA",
+      count: stats.wrongAnswers ?? 0,
+      color: "bg-[#FFF1F2] text-[#BE123C] border-[#FECDD3]",
+    },
+    {
+      code: "TLE",
+      count: stats.timeLimitExceeded ?? 0,
+      color: "bg-[#FEF7E0] text-[#B45309] border-[#FDE68A]",
+    },
+    {
+      code: "RE",
+      count: stats.runtimeErrors ?? 0,
+      color: "bg-[#EEF2FF] text-[#4338CA] border-[#C7D2FE]",
+    },
+    {
+      code: "CE",
+      count: stats.compilationErrors ?? 0,
+      color: "bg-stone-100 text-stone-700 border-stone-200/80",
+    },
+  ];
+
+  // ── Connected view ─────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-white text-black">
+    <div className="flex-1 w-full bg-white text-[#111317] pb-20">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 space-y-6 sm:space-y-8">
+        {/* Profile Hero (Full-Bleed Interactive Dot Matrix) */}
+        <ProfileHero
+          profile={profile}
+          syncing={syncing}
+          onRefresh={refresh}
+          onDisconnect={disconnect}
+        />
 
-      {/* ── Profile Header ─────────────────────────────────────────────── */}
-      <div className="w-full border-b-[4px] border-black bg-black text-white px-6 py-12 sm:py-20">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center gap-8">
-          {profile?.avatar && (
-            <img
-              src={profile.avatar}
-              alt={profile.handle}
-              className="w-24 h-24 sm:w-32 sm:h-32 border-[4px] border-white object-cover flex-shrink-0"
-            />
-          )}
-          <div className="flex-1">
-            <div className="flex flex-wrap items-center gap-4 mb-2">
-              <h1 className="text-4xl sm:text-6xl font-black uppercase tracking-tighter leading-none">
-                {profile?.handle}
-              </h1>
-              <span className={`text-xl sm:text-2xl font-black uppercase tracking-widest ${rankColor(profile?.rank)} bg-white px-3 py-1`}>
-                {profile?.rank || "Unrated"}
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-6 mt-4">
-              <div>
-                <p className="text-xs font-black uppercase tracking-widest text-gray-400">Rating</p>
-                <p className="text-3xl font-black">{profile?.rating ?? "—"}</p>
-              </div>
-              <div>
-                <p className="text-xs font-black uppercase tracking-widest text-gray-400">Max Rating</p>
-                <p className="text-3xl font-black">{profile?.maxRating ?? "—"}</p>
-              </div>
-              {profile?.country && (
-                <div>
-                  <p className="text-xs font-black uppercase tracking-widest text-gray-400">Country</p>
-                  <p className="text-lg font-black">{profile.country}</p>
-                </div>
-              )}
-              {profile?.organization && (
-                <div>
-                  <p className="text-xs font-black uppercase tracking-widest text-gray-400">Organization</p>
-                  <p className="text-lg font-black">{profile.organization}</p>
-                </div>
-              )}
-            </div>
-          </div>
-          {/* Actions */}
-          <div className="flex gap-3 flex-wrap">
-            <button
-              onClick={refresh}
-              disabled={syncing}
-              className="px-6 py-3 bg-white text-black font-black uppercase tracking-widest text-sm border-[3px] border-white hover:bg-gray-200 transition-colors disabled:opacity-50"
-            >
-              {syncing ? "Syncing..." : "↻ Refresh"}
-            </button>
-            <button
-              onClick={disconnect}
-              className="px-6 py-3 border-[3px] border-gray-600 text-gray-400 font-black uppercase tracking-widest text-sm hover:border-white hover:text-white transition-colors"
-            >
-              Disconnect
-            </button>
-          </div>
-        </div>
-
-        {/* Last synced & status */}
-        {profile?.lastSyncedAt && (
-          <div className="max-w-7xl mx-auto mt-4">
-            <p className="text-xs font-bold uppercase tracking-widest text-gray-500">
-              Last synced: {new Date(profile.lastSyncedAt).toLocaleString()}
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* ── Sync status banners ─────────────────────────────────────────── */}
-      {(syncing || profile?.syncStatus === "syncing") && (
-        <div className="max-w-7xl mx-auto px-6 pt-6">
-          <div className="border-[4px] border-black bg-gray-50 px-6 py-4 flex items-center gap-4">
-            <div className="w-4 h-4 border-[3px] border-black border-t-transparent rounded-full animate-spin flex-shrink-0" />
-            <p className="font-black uppercase tracking-widest text-xs sm:text-sm">
+        {/* Sync status banners */}
+        {(syncing || profile?.syncStatus === "syncing") && (
+          <div className="rounded-none bg-[#EFF6FF] border border-[#BFDBFE] px-5 py-3.5 flex items-center gap-3">
+            <Loader2 className="w-4 h-4 text-[#2563EB] animate-spin shrink-0" />
+            <p className="text-xs sm:text-sm font-medium text-[#1E3A8A]">
               Syncing Codeforces submissions and rating history...
             </p>
           </div>
-        </div>
-      )}
-      {profile?.syncStatus === "failed" && !syncing && (
-        <div className="max-w-7xl mx-auto px-6 pt-6">
-          <div className="border-[4px] border-black bg-[#ffeb3b] px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-            <p className="font-black uppercase tracking-widest text-xs sm:text-sm">
-              Last sync failed{profile.syncError ? `: ${profile.syncError}` : "."}
-            </p>
-            <button
-              onClick={refresh}
-              className="px-4 py-2 bg-black text-white font-black uppercase tracking-widest text-xs hover:bg-gray-800 transition-colors"
-            >
+        )}
+
+        {profile?.syncStatus === "failed" && !syncing && (
+          <div className="rounded-none bg-[#FEF7E0] border border-[#FDE68A] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+              <p className="text-xs sm:text-sm font-medium text-[#78350F]">
+                Last sync failed
+                {profile.syncError ? `: ${profile.syncError}` : "."}
+              </p>
+            </div>
+            <Button variant="primary" size="sm" onClick={refresh}>
+              <RefreshCw className="w-3.5 h-3.5" />
               Retry Sync
-            </button>
+            </Button>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* ── Core Stats Grid ────────────────────────────────────────────── */}
-      <section className="max-w-7xl mx-auto px-6 py-12 sm:py-16">
-        <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-tighter border-b-[4px] border-black pb-4 mb-8">
-          Core Stats
-        </h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          <StatCard label="Problems Solved" value={stats.totalSolved} />
-          <StatCard label="Total Submissions" value={stats.totalSubmissions} />
-          <StatCard label="Accept Rate" value={stats.successRate != null ? `${stats.successRate}%` : null} />
-          <StatCard label="Contests" value={stats.contestsParticipated} />
-          <StatCard label="Current Streak" value={stats.currentStreak} sub="days" />
-          <StatCard label="Longest Streak" value={stats.longestStreak} sub="days" />
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4">
-          <StatCard label="Wrong Answers" value={stats.wrongAnswers} />
-          <StatCard label="TLE" value={stats.timeLimitExceeded} />
-          <StatCard label="RTE" value={stats.runtimeErrors} />
-          <StatCard label="Best Rank" value={stats.bestRank} sub="in a contest" />
-        </div>
-      </section>
+        {/* KPI Hierarchy */}
+        <section className="space-y-4" aria-label="Key Codeforces metrics">
+          {/* Flush Horizontal Metric Spec Strip */}
+          <div className="border border-stone-200/90 bg-stone-200/90 gap-px grid grid-cols-2 lg:grid-cols-4">
+            <div className="bg-white p-6 flex flex-col justify-between h-full">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#1D4ED8]">
+                Rating
+              </span>
+              <OdometerValue
+                value={typeof profile?.rating === "number" ? profile.rating : null}
+                className="mt-2 font-mono text-4xl font-bold tracking-tight text-[#111317] leading-none"
+              />
+              <span className="mt-2.5 text-xs text-[#6E7685] capitalize">
+                {profile?.rank || "Unrated"}
+              </span>
+            </div>
 
-      {/* ── Activity Heatmap ──────────────────────────────────────────── */}
-      <section className="max-w-7xl mx-auto px-6 pb-16">
-        <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-tighter border-b-[4px] border-black pb-4 mb-8">
-          Submission Activity
-        </h2>
-        <div className="border-[4px] border-black p-6 sm:p-8 shadow-[8px_8px_0_0_rgba(0,0,0,1)]">
-          <ActivityHeatmap dailyActivity={dailyActivity} />
-        </div>
-      </section>
+            <div className="bg-white p-6 flex flex-col justify-between h-full">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#525866]">
+                Solved
+              </span>
+              <OdometerValue
+                value={typeof stats.totalSolved === "number" ? stats.totalSolved : null}
+                className="mt-2 font-mono text-4xl font-bold tracking-tight text-[#111317] leading-none"
+              />
+              <span className="mt-2.5 text-xs text-[#6E7685]">
+                {stats.totalSubmissions != null
+                  ? `${stats.totalSubmissions.toLocaleString()} total submissions`
+                  : "Unique problems solved"}
+              </span>
+            </div>
 
-      {/* ── Rating History Chart ───────────────────────────────────────── */}
-      <section className="max-w-7xl mx-auto px-6 pb-16">
-        <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-tighter border-b-[4px] border-black pb-4 mb-8">
-          Rating History
-        </h2>
-        <div className="border-[4px] border-black p-6 sm:p-8 shadow-[8px_8px_0_0_rgba(0,0,0,1)]">
+            <div className="bg-white p-6 flex flex-col justify-between h-full">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#B45309]">
+                Contests
+              </span>
+              <OdometerValue
+                value={
+                  typeof stats.contestsParticipated === "number"
+                    ? stats.contestsParticipated
+                    : null
+                }
+                className="mt-2 font-mono text-4xl font-bold tracking-tight text-[#111317] leading-none"
+              />
+              <span className="mt-2.5 text-xs text-[#6E7685]">
+                Rated rounds played
+              </span>
+            </div>
+
+            <div className="bg-white p-6 flex flex-col justify-between h-full">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#C84317]">
+                Current Streak
+              </span>
+              <p className="mt-2 font-mono text-4xl font-bold tracking-tight tabular-nums text-[#111317] leading-none">
+                {typeof stats.currentStreak === "number" ? (
+                  <>
+                    <OdometerValue value={stats.currentStreak} className="font-mono" />
+                    <span className="text-base font-medium text-[#C84317] ml-1.5">
+                      {stats.currentStreak === 1 ? "day" : "days"}
+                    </span>
+                  </>
+                ) : (
+                  "—"
+                )}
+              </p>
+              <span className="mt-2.5 text-xs text-[#6E7685]">
+                Consecutive active days
+              </span>
+            </div>
+          </div>
+
+          {/* Compact secondary strip */}
+          <Plate
+            variant="white"
+            padding="sm"
+            className="flex flex-col xl:flex-row xl:items-center justify-between gap-4"
+          >
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 xl:gap-8">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6E7685]">
+                  Peak Rating
+                </p>
+                <p className="font-mono text-base font-bold tabular-nums text-[#111317] mt-0.5">
+                  {profile?.maxRating ?? "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6E7685]">
+                  Acceptance Rate
+                </p>
+                <p className="font-mono text-base font-bold tabular-nums text-[#111317] mt-0.5">
+                  {stats.successRate != null ? `${stats.successRate}%` : "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6E7685]">
+                  Best Rank
+                </p>
+                <p className="font-mono text-base font-bold tabular-nums text-[#111317] mt-0.5">
+                  {stats.bestRank != null ? `#${stats.bestRank}` : "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6E7685]">
+                  Longest Streak
+                </p>
+                <p className="font-mono text-base font-bold tabular-nums text-[#111317] mt-0.5">
+                  {stats.longestStreak != null ? `${stats.longestStreak}d` : "—"}
+                </p>
+              </div>
+            </div>
+
+            <div className="pt-3 xl:pt-0 xl:pl-6 border-t xl:border-t-0 xl:border-l border-stone-200 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6E7685] mr-1">
+                Verdicts
+              </span>
+              {verdictBreakdown.map((v) => (
+                <span
+                  key={v.code}
+                  className={`inline-flex items-center gap-1.5 rounded-none border px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${v.color}`}
+                >
+                  <span>{v.code}</span>
+                  <span className="opacity-80">{v.count}</span>
+                </span>
+              ))}
+            </div>
+          </Plate>
+        </section>
+
+        {/* Rating History */}
+        <Plate as="section" variant="white" padding="md">
+          <div className="mb-5">
+            <SectionEyebrow dotColor="#2563EB" className="mb-1.5">
+              Performance
+            </SectionEyebrow>
+            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#111317]">
+              Rating History
+            </h2>
+          </div>
           <RatingChart history={ratingHistory} />
-        </div>
-      </section>
+        </Plate>
 
-      {/* ── Tags + Difficulty ─────────────────────────────────────────── */}
-      <section className="max-w-7xl mx-auto px-6 pb-16">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          {/* Tags */}
-          <div>
-            <h2 className="text-2xl font-black uppercase tracking-tighter border-b-[4px] border-black pb-4 mb-8">
-              Problems by Tag
+        {/* Activity Heatmap */}
+        <Plate as="section" variant="white" padding="md">
+          <div className="mb-5">
+            <SectionEyebrow dotColor="#2563EB" className="mb-1.5">
+              Consistency
+            </SectionEyebrow>
+            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#111317]">
+              Submission Activity
             </h2>
-            <div className="border-[4px] border-black p-6 sm:p-8 shadow-[8px_8px_0_0_rgba(0,0,0,1)]">
-              <TagsChart byTag={byTag} />
-            </div>
           </div>
+          <ActivityHeatmap dailyActivity={dailyActivity} />
+        </Plate>
 
-          {/* Difficulty buckets */}
-          <div>
-            <h2 className="text-2xl font-black uppercase tracking-tighter border-b-[4px] border-black pb-4 mb-8">
-              Problems by Difficulty
+        {/* 2-col Tags + Difficulty */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Plate variant="white" padding="md">
+            <div className="mb-5 flex items-start justify-between gap-3">
+              <div>
+                <SectionEyebrow dotColor="#2563EB" className="mb-1.5">
+                  Topics
+                </SectionEyebrow>
+                <h2 className="font-display text-xl font-bold tracking-tight text-[#111317]">
+                  Problems by Tag
+                </h2>
+                <p className="text-[11px] text-[#6E7685] mt-1">
+                  Click any tag to filter recent submissions below
+                </p>
+              </div>
+              {selectedTag && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTag(null)}
+                  className="inline-flex items-center gap-1 rounded-none bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] transition-colors shrink-0 cursor-pointer"
+                >
+                  Clear
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+            <TagsChart
+              byTag={byTag}
+              selectedTag={selectedTag}
+              onToggleTag={handleToggleTag}
+            />
+          </Plate>
+
+          <Plate variant="white" padding="md">
+            <div className="mb-5">
+              <SectionEyebrow dotColor="#7C3AED" className="mb-1.5">
+                Difficulty
+              </SectionEyebrow>
+              <h2 className="font-display text-xl font-bold tracking-tight text-[#111317]">
+                Problems by Rating
+              </h2>
+              <p className="text-[11px] text-[#6E7685] mt-1">
+                Colored by official Codeforces rating tiers
+              </p>
+            </div>
+            <DifficultyChart byRating={byRating} />
+          </Plate>
+        </section>
+
+        {/* Recent Submissions */}
+        <Plate as="section" variant="white" padding="md">
+          <div className="mb-5">
+            <SectionEyebrow dotColor="#F15A29" className="mb-1.5">
+              Telemetry Log
+            </SectionEyebrow>
+            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#111317]">
+              Recent Submissions
             </h2>
-            <div className="border-[4px] border-black p-6 sm:p-8 shadow-[8px_8px_0_0_rgba(0,0,0,1)]">
-              {Object.entries(stats.byRating || {})
-                .filter(([, v]) => v > 0)
-                .sort(([a], [b]) => {
-                  if (a === "unrated") return 1;
-                  if (b === "unrated") return -1;
-                  return parseInt(a) - parseInt(b);
-                })
-                .map(([rating, count]) => {
-                  const max = Math.max(...Object.values(stats.byRating || {}).map(Number));
-                  return (
-                    <div key={rating} className="flex items-center gap-4 mb-2">
-                      <span className="text-xs font-black w-20 text-right text-gray-600">{rating === "2500plus" ? "2500+" : rating}</span>
-                      <div className="flex-1 bg-gray-100 border-[2px] border-black h-5">
-                        <div className="bg-black h-full" style={{ width: `${(count / max) * 100}%` }} />
-                      </div>
-                      <span className="text-xs font-black w-6">{count}</span>
-                    </div>
-                  );
-                })}
-            </div>
           </div>
-        </div>
-      </section>
+          <SubmissionsTable
+            submissions={submissions}
+            selectedTag={selectedTag}
+            onClearTag={() => setSelectedTag(null)}
+          />
+        </Plate>
+      </div>
 
-      {/* ── Recent Submissions ─────────────────────────────────────────── */}
-      <section className="max-w-7xl mx-auto px-6 pb-24">
-        <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-tighter border-b-[4px] border-black pb-4 mb-8">
-          Recent Submissions
-        </h2>
-        <div className="border-[4px] border-black shadow-[8px_8px_0_0_rgba(0,0,0,1)]">
-          <SubmissionsTable submissions={submissions} />
-        </div>
-      </section>
-
-      {/* Error toast */}
+      {/* Dismissible error toast */}
       {error && (
-        <div className="fixed bottom-6 right-6 bg-black text-white border-[4px] border-white px-6 py-4 shadow-[8px_8px_0_0_rgba(255,255,255,0.3)] flex items-center gap-4">
-          <p className="font-black uppercase tracking-widest text-sm">{error}</p>
+        <div
+          role="alert"
+          className="fixed bottom-5 left-4 right-4 sm:left-auto sm:right-6 z-50 sm:max-w-md rounded-none bg-[#111317] text-slate-50 border border-white/10 popover-shadow px-4 py-3.5 flex items-start gap-3"
+        >
+          <AlertCircle className="w-4 h-4 text-[#FB7185] shrink-0 mt-0.5" />
+          <p className="text-xs sm:text-sm font-medium text-slate-100 leading-snug flex-1">
+            {error}
+          </p>
           <button
+            type="button"
             onClick={clearError}
             aria-label="Dismiss error"
-            className="font-black text-lg leading-none hover:text-gray-300"
+            className="text-slate-400 hover:text-white transition-colors shrink-0 p-0.5"
           >
-            ×
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}

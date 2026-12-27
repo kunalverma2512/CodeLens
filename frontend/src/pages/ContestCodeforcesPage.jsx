@@ -1,181 +1,195 @@
-import { Trophy, CheckCircle2, Zap, BarChart3 } from "lucide-react";
+import { Link } from "react-router-dom";
+import {
+  Trophy,
+  Timer,
+  ExternalLink,
+  ArrowRight,
+  Layers,
+  ShieldCheck,
+} from "lucide-react";
 import UpcomingContestsList from "../components/contests/UpcomingContestsList";
+import ContestPlatformBar from "../components/contests/ContestPlatformBar";
+import MagneticMatrixPlate from "../components/plates/MagneticMatrixPlate";
+import { MagneticButton } from "../components/plates/TactilePrimitives";
+import { Badge, SectionEyebrow, Button } from "../components/ui/Primitives";
+
+const FORMAT_REFERENCE = [
+  {
+    division: "Div. 4",
+    tone: "emerald",
+    rating: "< 1400",
+    duration: "2h 15m",
+    cadence: "1–2× monthly · 7–8 tasks",
+    notes: "Accessible entry rounds focused on implementation, loops, prefix sums, and clean edge cases.",
+  },
+  {
+    division: "Div. 3",
+    tone: "emerald",
+    rating: "< 1600",
+    duration: "2h 15m",
+    cadence: "2–3× monthly · 6–8 tasks",
+    notes: "Smooth difficulty ramp blending greedy logic, sorting, binary search, and introductory DP.",
+  },
+  {
+    division: "Div. 2",
+    tone: "cobalt",
+    rating: "< 2100",
+    duration: "2h",
+    cadence: "Weekly core · 5–6 tasks",
+    notes: "Core weekly rated round with hacking phase and steep progression from A through F.",
+  },
+  {
+    division: "Educational",
+    tone: "amber",
+    rating: "Rated ≤ 2099",
+    duration: "2h",
+    cadence: "1–2× monthly · 6–7 tasks",
+    notes: "Extended 12-hour open hacking window; favors classical techniques and clean proofs.",
+  },
+  {
+    division: "Div. 1",
+    tone: "rose",
+    rating: "≥ 1900",
+    duration: "2h",
+    cadence: "Biweekly / paired · 5–6 tasks",
+    notes: "Advanced rounds covering segment trees, combinatorics, invariants, and heavy DP.",
+  },
+  {
+    division: "Div. 1 + 2 / Global",
+    tone: "indigo",
+    rating: "All ratings",
+    duration: "2h – 3h",
+    cadence: "Monthly flagship · 6–9 tasks",
+    notes: "Combined leaderboard rounds open to every tier with wide rating spans across problems.",
+  },
+];
 
 export default function ContestCodeforcesPage() {
-  const contestSolutions = [
-    {
-      id: 1,
-      contestName: "Codeforces Round 918 (Div. 2)",
-      date: "Dec 2023",
-      division: "Div. 2",
-      problems: 6,
-      difficulty: "1200-2400",
-      tags: ["DP", "Graphs", "Greedy"],
-    },
-    {
-      id: 2,
-      contestName: "Educational Round 160",
-      date: "Nov 2023",
-      division: "Educational",
-      problems: 7,
-      difficulty: "900-2300",
-      tags: ["Math", "Binary Search", "Trees"],
-    },
-    {
-      id: 3,
-      contestName: "Codeforces Round 917 (Div. 1)",
-      date: "Dec 2023",
-      division: "Div. 1",
-      problems: 5,
-      difficulty: "1800-3000",
-      tags: ["Advanced DP", "FFT", "Segment Trees"],
-    },
-  ];
-
   return (
-    <div className="w-full min-h-screen bg-white">
-      {/* Hero Section */}
-      <section className="w-full border-b-4 border-black px-4 sm:px-6 md:px-8 py-16 sm:py-20 md:py-24 bg-white">
-        <div className="max-w-7xl mx-auto">
-          <div className="text-center space-y-6 sm:space-y-8">
-            <div className="inline-flex items-center gap-3 border-4 border-black bg-blue-600 text-white px-6 py-3">
-              <Trophy size={22} strokeWidth={2.5} />
-              <span className="font-black text-sm sm:text-base uppercase tracking-widest">
-                Contest Arsenal
-              </span>
+    <div className="w-full min-h-screen bg-white text-[#111317]">
+      {/* ── Cobalt Magnetic Matrix Header ──────────────────────────────── */}
+      <MagneticMatrixPlate
+        theme="cobalt-light"
+        className="rounded-none border-b border-stone-200/80"
+      >
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8">
+            <div className="max-w-2xl">
+              <div className="flex flex-wrap items-center gap-3 mb-4">
+                <SectionEyebrow dotColor="#2563EB">
+                  Contest Hub / Codeforces
+                </SectionEyebrow>
+                <Badge tone="cobalt">
+                  <Trophy size={12} strokeWidth={2.2} />
+                  Live Schedule Sync
+                </Badge>
+              </div>
+              <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-[1.06] text-[#111317]">
+                Codeforces{" "}
+                <span className="text-[#2563EB]">contests</span>
+              </h1>
+              <p className="mt-4 text-sm sm:text-base text-[#525866] leading-relaxed max-w-xl">
+                Track every upcoming rated round live with division filters,
+                one-click Google Calendar exports, and browser reminders.
+              </p>
             </div>
-            <h1 className="text-5xl sm:text-6xl md:text-7xl lg:text-8xl font-black uppercase tracking-tighter leading-none text-black">
-              Codeforces
-            </h1>
-            <p className="text-lg sm:text-xl md:text-2xl font-bold uppercase tracking-wide text-black max-w-4xl mx-auto leading-relaxed">
-              Premium editorial solutions with detailed explanations for every rated contest
-            </p>
-            <div className="flex flex-wrap justify-center gap-4 pt-6">
-              <div className="border-4 border-black px-6 py-4 bg-white">
-                <div className="text-3xl sm:text-4xl font-black text-black">150+</div>
-                <div className="text-xs sm:text-sm font-black uppercase tracking-widest text-black mt-1">
-                  Contests
-                </div>
-              </div>
-              <div className="border-4 border-black px-6 py-4 bg-blue-600 text-white">
-                <div className="text-3xl sm:text-4xl font-black">900+</div>
-                <div className="text-xs sm:text-sm font-black uppercase tracking-widest mt-1">
-                  Solutions
-                </div>
-              </div>
-              <div className="border-4 border-black px-6 py-4 bg-white">
-                <div className="text-3xl sm:text-4xl font-black text-black">All</div>
-                <div className="text-xs sm:text-sm font-black uppercase tracking-widest text-black mt-1">
-                  Divisions
-                </div>
-              </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <MagneticButton>
+                <Button as={Link} to="/codeforces" variant="primary" size="md">
+                  Connect Handle
+                  <ArrowRight size={15} />
+                </Button>
+              </MagneticButton>
+              <a
+                href="https://codeforces.com/contests"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-none border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#111317] hover:border-stone-300 hover:bg-[#FAF9F6] transition-colors"
+              >
+                Official Calendar
+                <ExternalLink size={14} />
+              </a>
             </div>
           </div>
+        </section>
+      </MagneticMatrixPlate>
+
+      {/* ── Unified Platform Navigation Rail ───────────────────────────── */}
+      <ContestPlatformBar />
+
+      {/* ── Live Upcoming Contests Tracker ─────────────────────────────── */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+          <div>
+            <SectionEyebrow dotColor="#2563EB" className="mb-2">
+              Live Feed
+            </SectionEyebrow>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#111317]">
+              Upcoming Contests
+            </h2>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#525866]">
+            <ShieldCheck size={14} className="text-[#2563EB]" />
+            Synced from official Codeforces API
+          </span>
         </div>
+        <UpcomingContestsList />
       </section>
 
-      {/* Upcoming Contests Tracker — live data from Codeforces, cached hourly */}
-      <section className="w-full border-b-4 border-black px-4 sm:px-6 md:px-8 py-12 sm:py-16">
-        <div className="max-w-7xl mx-auto">
-          <h2 className="text-3xl sm:text-4xl md:text-5xl font-black uppercase tracking-tighter text-black mb-8 sm:mb-12">
-            Upcoming Contests
-          </h2>
-          <UpcomingContestsList />
-        </div>
-      </section>
+      {/* ── Division Format Architectural Specification Ledger ─────────── */}
+      <section className="border-t border-stone-200/80 bg-[#FAF9F6]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+          <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
+            <div>
+              <SectionEyebrow dotColor="#2563EB" className="mb-2">
+                Round Reference
+              </SectionEyebrow>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#111317]">
+                Division formats &amp; eligibility
+              </h2>
+            </div>
+            <Badge tone="neutral">
+              <Layers size={12} strokeWidth={2.2} />
+              6 Core Formats
+            </Badge>
+          </div>
 
-      {/* Contest Solutions Grid (past-contest editorial archive — static placeholder) */}
-      <section className="w-full px-4 sm:px-6 md:px-8 py-12 sm:py-16 md:py-20">
-        <div className="max-w-7xl mx-auto">
-          <h2 className="text-3xl sm:text-4xl md:text-5xl font-black uppercase tracking-tighter text-black mb-8 sm:mb-12">
-            Recent Contests
-          </h2>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {contestSolutions.map((contest) => (
+          <div className="rounded-none border border-stone-200/90 bg-white divide-y divide-stone-200/90">
+            <div className="hidden lg:grid lg:grid-cols-12 gap-4 px-6 py-3 bg-[#F7F5F0] text-[10px] font-semibold uppercase tracking-[0.14em] text-[#6E7685]">
+              <div className="lg:col-span-3">Division</div>
+              <div className="lg:col-span-2">Rating Range</div>
+              <div className="lg:col-span-2">Duration</div>
+              <div className="lg:col-span-5">Cadence</div>
+            </div>
+            {FORMAT_REFERENCE.map((item) => (
               <div
-                key={contest.id}
-                className="border-4 border-black bg-white p-6 hover:shadow-[12px_12px_0_0_rgba(0,0,0,1)] hover:-translate-x-2 hover:-translate-y-2 transition-all cursor-pointer"
+                key={item.division}
+                className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4 px-5 sm:px-6 py-5 items-start lg:items-center hover:bg-[#FAF9F6]/70 transition-colors"
               >
-                <div className="flex items-start justify-between mb-4">
-                  <div className="border-2 border-blue-600 bg-blue-50 text-blue-800 px-3 py-1 text-xs font-black uppercase tracking-wide">
-                    {contest.division}
-                  </div>
-                  <div className="text-xs font-black uppercase tracking-widest text-gray-500">
-                    {contest.date}
-                  </div>
+                <div className="lg:col-span-3 flex items-center gap-2.5">
+                  <Badge tone={item.tone}>{item.division}</Badge>
                 </div>
-
-                <h3 className="text-xl font-black uppercase tracking-tight text-black mb-3">
-                  {contest.contestName}
-                </h3>
-
-                <div className="grid grid-cols-2 gap-4 mb-4">
-                  <div className="border-2 border-black p-3 bg-gray-50">
-                    <div className="text-2xl font-black text-black">{contest.problems}</div>
-                    <div className="text-xs font-black uppercase tracking-wide text-gray-600 mt-1">
-                      Problems
-                    </div>
-                  </div>
-                  <div className="border-2 border-black p-3 bg-gray-50">
-                    <div className="text-sm font-black text-black">{contest.difficulty}</div>
-                    <div className="text-xs font-black uppercase tracking-wide text-gray-600 mt-1">
-                      Rating
-                    </div>
-                  </div>
+                <div className="lg:col-span-2 font-mono text-xs sm:text-sm font-semibold text-[#111317] tabular-nums">
+                  <span className="lg:hidden text-[10px] uppercase tracking-wider text-[#6E7685] mr-2 font-sans">
+                    Rating
+                  </span>
+                  {item.rating}
                 </div>
-
-                <div className="flex flex-wrap gap-2 mb-4">
-                  {contest.tags.map((tag, idx) => (
-                    <span
-                      key={idx}
-                      className="text-[10px] font-black uppercase tracking-wide border-2 border-black px-2 py-1 bg-white"
-                    >
-                      {tag}
-                    </span>
-                  ))}
+                <div className="lg:col-span-2 font-mono text-xs sm:text-sm text-[#525866] tabular-nums inline-flex items-center gap-1.5">
+                  <Timer size={13} className="text-[#6E7685] shrink-0" />
+                  <span>{item.duration}</span>
                 </div>
-
-                <button className="w-full px-6 py-3 border-4 border-black bg-blue-600 text-white font-black uppercase tracking-widest hover:bg-black transition-colors">
-                  View Solutions →
-                </button>
+                <div className="lg:col-span-5 min-w-0">
+                  <p className="font-mono text-xs font-semibold text-[#2563EB]">
+                    {item.cadence}
+                  </p>
+                  <p className="mt-1 text-xs sm:text-sm text-[#525866] leading-relaxed">
+                    {item.notes}
+                  </p>
+                </div>
               </div>
             ))}
-          </div>
-
-          <div className="mt-12 text-center">
-            <button className="px-10 py-4 border-4 border-black bg-black text-white font-black uppercase tracking-widest hover:bg-white hover:text-black transition-colors">
-              Load More Contests
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Features Section */}
-      <section className="w-full border-t-4 border-black px-4 sm:px-6 md:px-8 py-16 bg-gray-50">
-        <div className="max-w-7xl mx-auto">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="border-4 border-black bg-white p-6">
-              <CheckCircle2 size={36} strokeWidth={2.5} className="mb-4 text-black" />
-              <h3 className="text-xl font-black uppercase tracking-tight mb-3">Detailed Editorials</h3>
-              <p className="text-sm font-bold leading-relaxed text-gray-700">
-                Step-by-step explanations with multiple approaches and optimizations
-              </p>
-            </div>
-            <div className="border-4 border-black bg-white p-6">
-              <Zap size={36} strokeWidth={2.5} className="mb-4 text-black" />
-              <h3 className="text-xl font-black uppercase tracking-tight mb-3">Code Templates</h3>
-              <p className="text-sm font-bold leading-relaxed text-gray-700">
-                Clean, production-ready code in C++, Python, and Java
-              </p>
-            </div>
-            <div className="border-4 border-black bg-white p-6">
-              <BarChart3 size={36} strokeWidth={2.5} className="mb-4 text-black" />
-              <h3 className="text-xl font-black uppercase tracking-tight mb-3">Complexity Analysis</h3>
-              <p className="text-sm font-bold leading-relaxed text-gray-700">
-                Time and space complexity breakdown for every solution
-              </p>
-            </div>
           </div>
         </div>
       </section>

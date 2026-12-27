@@ -1,275 +1,224 @@
 import { Link } from "react-router-dom";
-import { useState } from "react";
-import ComingSoonModal from "../ui/ComingSoonModal";
+import { ArrowRight, ArrowUpRight, MessageCircle } from "lucide-react";
+import PulseWaveformPlate from "../plates/PulseWaveformPlate";
+import CodeLensLogo from "./CodeLensLogo";
+
+function GitHubIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 3-.4c1.02 0 2.04.14 3 .4 2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.82 1.1.82 2.22v3.29c0 .32.21.7.83.58C20.56 21.8 24 17.3 24 12c0-6.63-5.37-12-12-12z" />
+    </svg>
+  );
+}
+
+const DIRECTORY_COLUMNS = [
+  {
+    index: "01",
+    title: "INSTRUMENTS",
+    links: [
+      { to: "/dashboard", label: "Dashboard" },
+      { to: "/codeforces", label: "Codeforces" },
+      { to: "/github-intelligence", label: "GitHub Intelligence" },
+      { to: "/apex-ai", label: "APEX AI" },
+      { to: "/explore", label: "Explore" },
+    ],
+  },
+  {
+    index: "02",
+    title: "PRACTICE & CONTESTS",
+    links: [
+      { to: "/practice", label: "Practice Forge" },
+      { to: "/algoverse", label: "AlgoVerse" },
+      { to: "/contests/codeforces", label: "Codeforces Contests" },
+      { to: "/contests/leetcode", label: "LeetCode Contests" },
+      { to: "/contests/atcoder", label: "AtCoder Contests" },
+      { to: "/contests/codechef", label: "CodeChef Contests" },
+    ],
+  },
+  {
+    index: "03",
+    title: "INTEGRATIONS & DOCS",
+    links: [
+      { to: "/codeforces-integration", label: "Codeforces API", tag: "Live" },
+      { to: "/github-integration", label: "GitHub OAuth", tag: "Live" },
+      { to: "/explore#architecture", label: "Architecture & Docs" },
+      {
+        href: "https://github.com/kunalverma2512/CodeLens/releases",
+        label: "Changelog",
+        external: true,
+      },
+    ],
+  },
+  {
+    index: "04",
+    title: "PROJECT & LEGAL",
+    links: [
+      { to: "/about", label: "About" },
+      { to: "/faq", label: "FAQ" },
+      { to: "/contact", label: "Contact" },
+      { to: "/bug-reports", label: "Bug Reports" },
+      { to: "/privacy", label: "Privacy Policy" },
+      { to: "/terms", label: "Terms of Service" },
+    ],
+  },
+];
 
 export default function Footer() {
   const year = new Date().getFullYear();
-  const [comingSoon, setComingSoon] = useState(null); // null | "Documentation" | "Changelog"
 
   return (
-    <footer className="w-full bg-white border-t-4 border-black flex-shrink-0">
-
-      {/* ───── Top Section ───── */}
-      <div className="max-w-350 mx-auto px-6 sm:px-8 lg:px-12 pt-16 pb-12">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-12 xl:gap-8">
-
-          {/* ── Brand ── */}
-          <div className="md:col-span-2 xl:col-span-1 flex flex-col gap-6 border-b-4 border-black pb-10 md:border-b-0 md:pb-0 md:border-r-4 md:pr-10 xl:border-r-4 xl:pr-8">
-            <Link
-              to="/"
-              className="hover:opacity-70 transition-opacity"
-            >
-              <img src="/favicon.svg" alt="CodeLens" className="h-14 w-auto sm:hidden" />
-              <img src="/logo.svg" alt="CodeLens" className="hidden h-14 w-auto sm:block" />
-            </Link>
-            <p className="text-sm font-bold tracking-widest uppercase leading-relaxed text-black max-w-xs">
-              The developer intelligence platform. Unify your competitive programming journey across Codeforces, LeetCode &amp; GitHub — with AI-driven insights, zero noise.
-            </p>
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-gray-400">
-              Open Source · GSSoC '26 · MIT License
-            </p>
-          </div>
-
-          {/* ── Platform ── */}
-          <div className="flex flex-col gap-5">
-            <h3 className="text-xs font-black uppercase tracking-[0.2em] text-black border-b-[3px] border-black pb-3">
-              Platform
-            </h3>
-            <div className="flex flex-col gap-4">
-              {[
-                { to: "/dashboard", label: "Dashboard" },
-                { to: "/explore", label: "Explore" },
-                { to: "/faq", label: "FAQ" },
-                { to: "/codeforces", label: "Codeforces" },
-              ].map((l) => (
-                <Link
-                  key={l.to}
-                  to={l.to}
-                  className="text-sm font-black uppercase tracking-widest text-black hover:underline underline-offset-8 decoration-[3px] hover:opacity-60 transition-opacity"
-                >
-                  {l.label}
-                </Link>
-              ))}
-            </div>
-
-            <h3 className="text-xs font-black uppercase tracking-[0.2em] text-black border-b-[3px] border-black pb-3 mt-4">
-              Resources
-            </h3>
-            <div className="flex flex-col gap-4">
-              {[
-  { label: "Documentation", comingSoon: true },
-{ label: "Changelog", comingSoon: true },
-{ label: "Bug Reports", to: "/bug-reports" }
-].map((l) =>
-  l.comingSoon ? (
-    <button
-      key={l.label}
-      onClick={() => setComingSoon(l.label)}
-      className="text-sm font-black uppercase tracking-widest text-black hover:underline underline-offset-8 decoration-[3px] hover:opacity-60 transition-opacity text-left"
-    >
-      {l.label}
-    </button>
-  ) : (
-    <Link
-      key={l.label}
-      to={l.to}
-      className="text-sm font-black uppercase tracking-widest text-black hover:underline underline-offset-8 decoration-[3px] hover:opacity-60 transition-opacity"
-    >
-      {l.label}
-    </Link>
-  )
-)}
-            </div>
-          </div>
-
-          {/* ── Integrations + Legal ── */}
-          <div className="flex flex-col gap-5">
-            <h3 className="text-xs font-black uppercase tracking-[0.2em] text-black border-b-[3px] border-black pb-3">
-              Integrations
-            </h3>
-            <div className="flex flex-col gap-4">
-              {[
-                { label: "Codeforces API", status: "LIVE" },
-                { label: "GitHub Sync", status: "BETA" },
-                { label: "LeetCode Auth", status: "SOON" },
-              ].map((item) => (
-                <div key={item.label} className="flex items-center justify-between gap-4">
-                  
-              {item.label === "Codeforces API" ? (
-  <Link
-    to="/codeforces-integration"
-    className="text-sm font-black uppercase tracking-widest text-black hover:underline underline-offset-8 decoration-[3px] hover:opacity-60 transition-opacity"
-  >
-    {item.label}
-  </Link>
-) : item.label === "GitHub Sync" ? (
-  <Link
-    to="/github-integration"
-    className="text-sm font-black uppercase tracking-widest text-black hover:underline underline-offset-8 decoration-[3px] hover:opacity-60 transition-opacity"
-  >
-    {item.label}
-  </Link>
-) : (
-  <span
-    aria-disabled="true"
-    className="text-sm font-black uppercase tracking-widest text-black opacity-40 cursor-not-allowed"
-  >
-    {item.label}
-  </span>
-)}
-                  <span
-                    className={`text-[9px] font-black tracking-widest border-2 px-[6px] py-[2px] leading-tight flex-shrink-0 ${
-                      item.status === "LIVE"
-                        ? "border-black text-black bg-black text-white"
-                        : "border-black text-black"
-                    }`}
-                    style={item.status === "LIVE" ? { background: "black", color: "white" } : {}}
-                  >
-                    {item.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <h3 className="text-xs font-black uppercase tracking-[0.2em] text-black border-b-[3px] border-black pb-3 mt-4">
-              Legal
-            </h3>
-            <div className="flex flex-col gap-4">
+    <footer className="w-full rounded-none border-t border-[#111317] bg-[#0B0D11] text-slate-200">
+      {/* Band 1 — Vitality & Manifesto Strip */}
+      <div className="border-b border-white/10">
+        <div className="mx-auto max-w-[1360px] grid grid-cols-1 lg:grid-cols-[1.2fr_1fr]">
+          <div className="px-6 sm:px-10 lg:px-12 py-10 lg:py-12 flex flex-col justify-between gap-7">
+            <div>
               <Link
-                to="/privacy"
-                className="text-sm font-black uppercase tracking-widest text-black hover:underline underline-offset-8 decoration-[3px] hover:opacity-60 transition-opacity"
+                to="/"
+                className="inline-flex items-center mb-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29]"
               >
-                Privacy Policy
+                <CodeLensLogo dark size="lg" />
               </Link>
-              <Link
-                to="/terms"
-                className="text-sm font-black uppercase tracking-widest text-black hover:underline underline-offset-8 decoration-[3px] hover:opacity-60 transition-opacity"
-              >
-                Terms of Service
-              </Link>
+              <p className="text-[15px] sm:text-base text-slate-300 leading-relaxed max-w-md">
+                One calm telemetry instrument for competitive programmers and builders.
+              </p>
             </div>
-          </div>
 
-          {/* ── Connect ── */}
-          <div className="flex flex-col gap-5">
-            <h3 className="text-xs font-black uppercase tracking-[0.2em] text-black border-b-[3px] border-black pb-3">
-              Connect
-            </h3>
-
-            {[
-              {
-                name: "GitHub",
-                desc: "Star us & contribute",
-                href: "https://github.com/",
-                icon: (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
-                  </svg>
-                ),
-              },
-              {
-                name: "X / Twitter",
-                desc: "Follow for updates",
-                href: "https://twitter.com/",
-                icon: (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-                  </svg>
-                ),
-              },
-              {
-                name: "LinkedIn",
-                desc: "Connect with the team",
-                href: "https://linkedin.com/",
-                icon: (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 0 1-2.063-2.065 2.064 2.064 0 1 1 2.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
-                  </svg>
-                ),
-              },
-              {
-                name: "Discord",
-                desc: "Join the community",
-                href: "https://discord.com/invite/afd3zBsn",
-                icon: (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057c.002.022.015.042.031.056a19.9 19.9 0 0 0 5.993 3.03.077.077 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.075.075 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z" />
-                  </svg>
-                ),
-              },
-            ].map((s) => (
+            <div className="flex flex-wrap items-center gap-2.5">
               <a
-                key={s.name}
-                href={s.href}
+                href="https://github.com/kunalverma2512/CodeLens"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group flex items-center gap-4 hover:opacity-60 transition-opacity"
+                className="inline-flex items-center gap-2 rounded-none border border-white/15 bg-white/[0.04] hover:bg-white/10 px-4 py-2 text-xs font-semibold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29]"
               >
-                <span className="w-9 h-9 border-2 border-black flex items-center justify-center flex-shrink-0 group-hover:bg-black group-hover:text-white transition-colors duration-150">
-                  {s.icon}
-                </span>
-                <div className="flex flex-col leading-tight">
-                  <span className="text-sm font-black uppercase tracking-widest text-black">
-                    {s.name}
-                  </span>
-                  <span className="text-[11px] font-bold uppercase tracking-widest text-gray-400">
-                    {s.desc}
-                  </span>
-                </div>
+                <GitHubIcon />
+                GitHub
+                <ArrowUpRight size={13} className="text-slate-400" />
               </a>
-            ))}
+              <a
+                href="https://discord.com/invite/afd3zBsn"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-none border border-white/15 bg-white/[0.04] hover:bg-white/10 px-4 py-2 text-xs font-semibold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29]"
+              >
+                <MessageCircle size={14} />
+                Discord
+                <ArrowUpRight size={13} className="text-slate-400" />
+              </a>
+            </div>
           </div>
 
+          <PulseWaveformPlate
+            theme="obsidian-vital"
+            className="min-h-[132px] border-t lg:border-t-0 lg:border-l border-white/10"
+          >
+            <div className="flex h-full min-h-[132px] flex-col justify-between px-6 sm:px-10 py-8 lg:py-10">
+              <div className="flex items-center gap-2 font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-slate-300">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" />
+                <span>SYSTEMS NOMINAL · OPEN SOURCE · MIT · v1.0.0</span>
+              </div>
+              <div className="flex justify-start lg:justify-end">
+                <Link
+                  to="/dashboard"
+                  className="group inline-flex items-center gap-2 rounded-none border border-white/20 bg-[#0B0D11]/70 hover:bg-white hover:text-[#111317] px-4 py-2 text-xs font-semibold text-white backdrop-blur-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29]"
+                >
+                  Open Dashboard
+                  <ArrowRight
+                    size={13}
+                    className="transition-transform duration-200 group-hover:translate-x-0.5"
+                  />
+                </Link>
+              </div>
+            </div>
+          </PulseWaveformPlate>
         </div>
       </div>
 
-      {/* ───── Large Brand Stamp ───── */}
-      <div className="border-t-4 border-black overflow-hidden select-none">
+      {/* Band 2 — Balanced 4-Column Ruled Directory */}
+      <div className="border-b border-white/10">
+        <div className="mx-auto max-w-[1360px] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/10">
+          {DIRECTORY_COLUMNS.map((col) => (
+            <div key={col.index} className="px-6 sm:px-8 lg:px-10 py-10">
+              <h3 className="mb-5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+                {col.index} · {col.title}
+              </h3>
+              <ul className="space-y-2.5 text-sm">
+                {col.links.map((item) => (
+                  <li key={item.label}>
+                    {item.external ? (
+                      <a
+                        href={item.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group inline-flex items-center gap-1.5 text-slate-300 hover:text-white transition-colors"
+                      >
+                        <span>{item.label}</span>
+                        <ArrowUpRight
+                          size={13}
+                          className="text-slate-500 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white"
+                        />
+                      </a>
+                    ) : (
+                      <Link
+                        to={item.to}
+                        className="group inline-flex items-center gap-2 text-slate-300 hover:text-white transition-colors"
+                      >
+                        <span>{item.label}</span>
+                        {item.tag && (
+                          <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-emerald-400">
+                            · {item.tag}
+                          </span>
+                        )}
+                        <ArrowRight
+                          size={12}
+                          className="opacity-0 -translate-x-1 text-slate-400 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-0 group-hover:text-[#F15A29]"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Band 3 — Monumental Edge-to-Edge Wordmark & Quiet Colophon */}
+      <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 pt-6 pb-3 overflow-hidden">
         <p
-          className="text-black font-black tracking-tighter uppercase leading-none whitespace-nowrap px-6 sm:px-8 lg:px-12 py-6"
-          style={{ fontSize: "clamp(3rem, 10vw, 9rem)", opacity: 0.05 }}
           aria-hidden="true"
+          className="text-[clamp(3.2rem,14.2vw,12.5rem)] leading-[0.82] tracking-[-0.055em] font-display font-extrabold text-white/[0.08] hover:text-white/[0.14] transition-colors duration-500 select-none text-center overflow-hidden"
         >
           CODELENS
         </p>
       </div>
 
-      {/* ───── Bottom Bar ───── */}
-      <div className="border-t-4 border-black">
-        <div className="max-w-350 mx-auto px-6 sm:px-8 lg:px-12 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <p className="text-xs font-black uppercase tracking-[0.15em] text-black">
-            © {year} CodeLens · All Rights Reserved · Open Source under MIT
+      <div className="border-t border-white/10">
+        <div className="mx-auto max-w-[1360px] px-6 sm:px-10 lg:px-12 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 font-mono text-[11px] text-slate-400">
+          <p className="text-slate-300">
+            © {year} CodeLens · MIT License · Open Source
           </p>
-          <div className="flex items-center gap-6 flex-wrap">
-            <Link
-              to="/privacy"
-              className="text-xs font-black uppercase tracking-widest text-black hover:underline underline-offset-4 decoration-2"
-            >
+          <div className="flex items-center gap-3">
+            <Link to="/privacy" className="text-slate-400 hover:text-white transition-colors">
               Privacy
             </Link>
-            <Link
-              to="/terms"
-              className="text-xs font-black uppercase tracking-widest text-black hover:underline underline-offset-4 decoration-2"
-            >
+            <span className="text-white/20" aria-hidden="true">·</span>
+            <Link to="/terms" className="text-slate-400 hover:text-white transition-colors">
               Terms
             </Link>
+            <span className="text-white/20" aria-hidden="true">·</span>
             <a
-              href="#"
-              className="text-xs font-black uppercase tracking-widest text-black hover:underline underline-offset-4 decoration-2"
+              href="https://github.com/kunalverma2512/CodeLens"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-slate-400 hover:text-white transition-colors"
             >
-              Accessibility
+              GitHub
             </a>
-            <span className="text-xs font-black uppercase tracking-widest text-gray-400">
-              Built for GSSoC '26
-            </span>
           </div>
         </div>
       </div>
-      <ComingSoonModal
-  isOpen={!!comingSoon}
-  onClose={() => setComingSoon(null)}
-  featureName={comingSoon}
-/>
     </footer>
   );
 }

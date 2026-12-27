@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { AlertCircle, ArrowLeft, Loader2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { Button, Plate, SectionEyebrow } from "../components/ui/Primitives";
+import TopoContourPlate from "../components/plates/TopoContourPlate";
+import { LensCompanion } from "../components/illustrations/CodeLensArt";
 
 /**
  * GitHubCallbackPage
@@ -8,20 +12,6 @@ import { useAuth } from "../context/AuthContext";
  * The backend redirects here after GitHub OAuth completes:
  *   Success: /auth/github/callback?authStatus=success&redirectTo=/dashboard
  *   Error:   /login?githubAuthError=...
- *
- * For SUCCESS flow:
- *   - The server has already set HttpOnly auth cookies BEFORE the redirect.
- *   - We call refreshUser() to hydrate the AuthContext from the server (GET /auth/me).
- *   - Then navigate to the intended destination (redirectTo param).
- *
- * For CONNECT flow (linking GitHub to existing account):
- *   - The server redirects to /account-center?githubStatus=connected
- *   - That page handles the success UI (this component is NOT used for connect)
- *
- * For ERROR flow:
- *   - The server redirects to /login?githubAuthError=... (not here)
- *
- * This component handles ONLY the login/signup success path.
  */
 const SAFE_REDIRECT_REGEX = /^\/[a-zA-Z0-9/_-]*$/;
 const sanitizeRedirectTo = (value) => {
@@ -33,75 +23,116 @@ const sanitizeRedirectTo = (value) => {
 };
 
 export default function GitHubCallbackPage() {
-  const navigate                     = useNavigate();
-  const [searchParams]               = useSearchParams();
-  const { refreshUser }              = useAuth();
-  const [status, setStatus]          = useState("processing");
-  const [errorMsg, setErrorMsg]      = useState("");
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { refreshUser } = useAuth();
+  const [status, setStatus] = useState("processing");
+  const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
+    let active = true;
+    let redirectTimer;
+
     const handleCallback = async () => {
       const authStatus = searchParams.get("authStatus");
       const redirectTo = sanitizeRedirectTo(searchParams.get("redirectTo"));
 
-      // Only handle success — errors are redirected to /login by the server
       if (authStatus !== "success") {
+        if (!active) return;
         setStatus("error");
-        setErrorMsg("Unexpected callback state. Redirecting to login...");
-        setTimeout(() => navigate("/login", { replace: true }), 2000);
+        setErrorMsg("Unexpected callback state. Please try signing in again.");
+        redirectTimer = setTimeout(() => navigate("/login", { replace: true }), 2500);
         return;
       }
 
       try {
-        // The HttpOnly cookie has already been set by the server.
-        // Fetch the full user profile to hydrate the AuthContext.
         const userData = await refreshUser();
 
         if (!userData) {
           throw new Error("Failed to load user profile after GitHub authentication.");
         }
 
-        // Navigate to intended destination
-        navigate(redirectTo, { replace: true });
+        if (active) {
+          navigate(redirectTo, { replace: true });
+        }
       } catch (err) {
+        if (!active) return;
         setStatus("error");
-        setErrorMsg(err?.message || "GitHub authentication could not be completed. Please try again.");
-        setTimeout(() => navigate("/login", { replace: true }), 3000);
+        setErrorMsg(
+          err?.message || "GitHub authentication could not be completed. Please try again."
+        );
+        redirectTimer = setTimeout(() => navigate("/login", { replace: true }), 3500);
       }
     };
 
     handleCallback();
-    // searchParams is stable but included in deps to satisfy the exhaustive-deps lint rule
-  }, [searchParams, refreshUser, navigate]); // Run once on mount, using stable hooks
+
+    return () => {
+      active = false;
+      if (redirectTimer) clearTimeout(redirectTimer);
+    };
+  }, [searchParams, refreshUser, navigate]);
 
   return (
-    <div className="min-h-screen bg-white flex items-center justify-center px-6">
-      <div className="max-w-md w-full border-[4px] border-black p-12 text-center shadow-[12px_12px_0_0_rgba(0,0,0,1)]">
+    <TopoContourPlate
+      theme="paper-slate"
+      className="w-full min-h-[calc(100svh-var(--nav-height))] flex items-center justify-center px-4 sm:px-6 py-12"
+    >
+      <div className="flex items-center justify-center">
+        <Plate
+          variant="white"
+          padding="lg"
+          className="relative z-10 w-full max-w-md rounded-none border border-stone-200/90 plate-shadow-lg bg-white/92 backdrop-blur-sm text-center"
+        >
+        <div className="flex justify-center mb-5">
+          <SectionEyebrow dotColor={status === "processing" ? "#2563EB" : "#E11D48"}>
+            GitHub OAuth
+          </SectionEyebrow>
+        </div>
+
         {status === "processing" ? (
           <>
-            <div className="w-14 h-14 border-[5px] border-black border-t-transparent animate-spin mx-auto mb-8" />
-            <h1 className="text-2xl font-black uppercase tracking-tighter mb-3">
+            <div className="flex justify-center mb-5">
+              <LensCompanion className="w-16 h-16" />
+            </div>
+            <h1 className="font-display text-2xl font-bold tracking-[-0.03em] text-[#111317]">
               Authenticating
             </h1>
-            <p className="text-xs font-black uppercase tracking-widest text-gray-500">
-              Completing GitHub sign-in...
+            <p className="mt-2 text-sm text-[#525866]">
+              Completing your GitHub sign-in and loading your workspace...
             </p>
+            <div className="mt-6 inline-flex items-center gap-2 rounded-none border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-1.5 text-xs font-semibold text-[#1D4ED8]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              Verifying session
+            </div>
           </>
         ) : (
           <>
-            <div className="text-5xl mb-6">✕</div>
-            <h1 className="text-2xl font-black uppercase tracking-tighter mb-4">
+            <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-none border border-[#FECDD3] bg-[#FFF1F2] text-[#E11D48]">
+              <AlertCircle className="w-7 h-7" aria-hidden="true" />
+            </div>
+            <h1 className="font-display text-2xl font-bold tracking-[-0.03em] text-[#111317]">
               Authentication Failed
             </h1>
-            <p className="text-sm font-bold uppercase tracking-widest text-gray-600 mb-6 leading-relaxed">
+            <p
+              role="alert"
+              className="mt-2.5 text-sm leading-relaxed text-[#525866]"
+            >
               {errorMsg}
             </p>
-            <p className="text-xs font-black uppercase tracking-widest text-gray-400">
-              Redirecting to login...
+            <p className="mt-3 text-xs text-[#6E7685]">
+              Redirecting to login automatically...
             </p>
+            <div className="mt-6">
+              <Button as={Link} to="/login" variant="primary" size="md" className="w-full">
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                Back to Login
+              </Button>
+            </div>
           </>
         )}
+        </Plate>
       </div>
-    </div>
+    </TopoContourPlate>
   );
 }

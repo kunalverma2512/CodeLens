@@ -1,5 +1,26 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  Search,
+  X,
+  Tag,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  RotateCcw,
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Sparkles,
+  Shuffle,
+  ArrowUpRight,
+} from "lucide-react";
 import useDebounce from "../hooks/useDebounce";
+import { Plate, Button, Badge, SectionEyebrow } from "../components/ui/Primitives";
+import { EmptyStateSpot } from "../components/illustrations/CodeLensArt";
+import GlyphFieldPlate from "../components/plates/GlyphFieldPlate";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -29,159 +50,243 @@ const RATING_RANGES = [
   { label: "2400+", min: 2400, max: Infinity },
 ];
 
+const DIFFICULTY_PRESETS = [
+  { id: "beginner", label: "800–1100", tone: "emerald", min: 800, max: 1100, ring: "ring-emerald-600/70" },
+  { id: "easy", label: "1200–1500", tone: "cobalt", min: 1200, max: 1500, ring: "ring-blue-600/70" },
+  { id: "medium", label: "1600–1900", tone: "indigo", min: 1600, max: 1900, ring: "ring-indigo-600/70" },
+  { id: "hard", label: "2000–2300", tone: "amber", min: 2000, max: 2300, ring: "ring-amber-600/70" },
+  { id: "expert", label: "2400+", tone: "rose", min: 2400, max: Infinity, ring: "ring-rose-600/70" },
+];
+
 const SORT_OPTIONS = [
-  { value: "rating-asc", label: "Rating ↑ (Easiest First)" },
-  { value: "rating-desc", label: "Rating ↓ (Hardest First)" },
+  { value: "rating-asc", label: "Rating (Easiest First)" },
+  { value: "rating-desc", label: "Rating (Hardest First)" },
   { value: "solved-desc", label: "Most Solved" },
   { value: "solved-asc", label: "Least Solved" },
-  { value: "name-asc", label: "Name A-Z" },
+  { value: "name-asc", label: "Name A–Z" },
   { value: "contest-desc", label: "Newest Contest" },
 ];
 
 const ALL_TAGS = [
-  "2-sat","binary search","bitmasks","brute force","chinese remainder theorem",
-  "combinatorics","constructive algorithms","data structures","dfs and similar",
-  "divide and conquer","dp","dsu","expression parsing","fft","flows",
-  "games","geometry","graph matchings","graphs","greedy","hashing",
-  "implementation","interactive","math","matrices","meet-in-the-middle",
-  "number theory","probabilities","schedules","shortest paths","sortings",
-  "special","string suffix structures","strings","ternary search","trees","two pointers",
+  "2-sat", "binary search", "bitmasks", "brute force", "chinese remainder theorem",
+  "combinatorics", "constructive algorithms", "data structures", "dfs and similar",
+  "divide and conquer", "dp", "dsu", "expression parsing", "fft", "flows",
+  "games", "geometry", "graph matchings", "graphs", "greedy", "hashing",
+  "implementation", "interactive", "math", "matrices", "meet-in-the-middle",
+  "number theory", "probabilities", "schedules", "shortest paths", "sortings",
+  "special", "string suffix structures", "strings", "ternary search", "trees", "two pointers",
 ];
 
-// ─── Rating → difficulty badge ────────────────────────────────────────────────
+// ─── Rating → Semantic difficulty badge ───────────────────────────────────────
 
-function difficultyLabel(rating) {
-  if (!rating) return { label: "Unrated", cls: "border-black text-gray-500" };
-  if (rating <= 1000) return { label: "Beginner", cls: "border-black bg-gray-100 text-black" };
-  if (rating <= 1400) return { label: "Easy", cls: "border-black bg-black text-white" };
-  if (rating <= 1800) return { label: "Medium", cls: "border-black bg-gray-700 text-white" };
-  if (rating <= 2200) return { label: "Hard", cls: "border-black bg-black text-white" };
-  return { label: "Expert", cls: "border-black bg-black text-white" };
+function getDifficultyMeta(rating) {
+  if (!rating) return { label: "Unrated", tone: "neutral" };
+  if (rating <= 1100) return { label: "Beginner", tone: "emerald" };
+  if (rating <= 1500) return { label: "Easy", tone: "cobalt" };
+  if (rating <= 1900) return { label: "Medium", tone: "indigo" };
+  if (rating <= 2300) return { label: "Hard", tone: "amber" };
+  return { label: "Expert", tone: "rose" };
+}
+
+function parseTagsParam(raw) {
+  if (!raw) return [];
+  return raw
+    .split(/[;,]/)
+    .map((t) => t.trim().toLowerCase())
+    .filter((t) => t && ALL_TAGS.includes(t));
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function Spinner() {
+function LoadingState() {
   return (
-    <div className="flex flex-col items-center justify-center py-32 gap-6">
-      <div className="w-12 h-12 border-[4px] border-black border-t-transparent animate-spin" />
-      <p className="font-black uppercase tracking-widest text-sm text-gray-500">
-        Fetching problems from Codeforces...
-      </p>
-    </div>
+    <Plate variant="white" padding="none" className="overflow-hidden" aria-busy="true">
+      <div className="hidden sm:flex items-center px-5 py-3 bg-[#F7F5F0] border-b border-stone-200">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6E7685]">
+          Fetching live problemset from Codeforces…
+        </span>
+      </div>
+      <div className="divide-y divide-stone-100">
+        {Array.from({ length: 8 }).map((_, idx) => (
+          <div key={idx} className="px-5 py-4 animate-pulse flex items-center gap-4">
+            <div className="w-8 h-3 rounded-none bg-stone-100 hidden sm:block" />
+            <div className="w-16 h-4 rounded-none bg-stone-200/80" />
+            <div className="flex-1 h-4 rounded-none bg-stone-200/70 max-w-md" />
+            <div className="w-32 h-5 rounded-none bg-stone-100 hidden md:block" />
+            <div className="w-14 h-5 rounded-none bg-stone-200/70" />
+          </div>
+        ))}
+      </div>
+    </Plate>
   );
 }
 
 function ErrorBanner({ message, onRetry }) {
   return (
-    <div className="border-[4px] border-black p-8 text-center my-12">
-      <p className="text-2xl font-black uppercase tracking-tighter mb-2">
-        Failed to Load Problems
-      </p>
-      <p className="text-sm font-bold uppercase tracking-widest text-gray-500 mb-6">
-        {message}
-      </p>
-      <button
-        onClick={onRetry}
-        className="px-8 py-3 bg-black text-white font-black uppercase tracking-widest text-sm border-[4px] border-black hover:bg-gray-900 transition-colors"
-      >
-        Retry →
-      </button>
-    </div>
+    <Plate variant="rose" padding="lg" className="text-center my-8">
+      <div className="flex flex-col items-center gap-3">
+        <div className="w-12 h-12 rounded-none bg-white border border-[#FECDD3] flex items-center justify-center text-[#BE123C]">
+          <AlertCircle size={24} strokeWidth={2} />
+        </div>
+        <h2 className="text-xl font-display font-semibold text-[#111317]">
+          Failed to Load Problems
+        </h2>
+        <p className="text-sm text-[#BE123C] max-w-md">{message}</p>
+        <Button variant="primary" size="md" onClick={onRetry} className="mt-2">
+          <RotateCcw size={15} />
+          Retry Request
+        </Button>
+      </div>
+    </Plate>
   );
 }
 
-function ProblemRow({ problem, stats, index }) {
+function ProblemRow({ problem, stats, index, selectedTags, onToggleTag, isHighlighted }) {
+  const key = `${problem.contestId}/${problem.index}`;
   const url = `${CF_BASE}/${problem.contestId}/${problem.index}`;
-  const { label: diffLabel, cls: diffCls } = difficultyLabel(problem.rating);
+  const { label: diffLabel, tone: diffTone } = getDifficultyMeta(problem.rating);
   const solvedCount = stats?.solvedCount;
+  const formattedSolved =
+    solvedCount != null
+      ? solvedCount >= 1000
+        ? `${(solvedCount / 1000).toFixed(1)}k`
+        : solvedCount.toLocaleString()
+      : "—";
 
   return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="group flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-0 border-b-[2px] border-black px-4 py-4 hover:bg-black hover:text-white transition-colors duration-150"
+    <div
+      id={`problem-row-${problem.contestId}-${problem.index}`}
+      data-problem-key={key}
+      className={`group flex flex-col sm:flex-row sm:items-center gap-3 px-4 sm:px-5 py-4 border-b border-stone-200/75 last:border-b-0 transition-colors duration-200 ${
+        isHighlighted
+          ? "bg-[#FEF7E0] ring-2 ring-inset ring-[#D97706]/50"
+          : "bg-white hover:bg-[#F7F5F0]/80"
+      }`}
     >
-      {/* Index number */}
-      <span className="hidden sm:block w-10 text-xs font-black text-gray-400 group-hover:text-gray-300 flex-shrink-0">
-        {index + 1}
-      </span>
+      {/* Primary navigable link wrapping row metadata (excluding interactive tag buttons) */}
+      <div className="flex flex-1 min-w-0 flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+        <span className="hidden sm:block w-10 text-xs font-mono text-[#6E7685] tabular-nums shrink-0">
+          {index + 1}
+        </span>
 
-      {/* Problem ID */}
-      <span className="w-20 font-black text-xs uppercase tracking-widest flex-shrink-0 font-mono">
-        {problem.contestId}/{problem.index}
-      </span>
-
-      {/* Name */}
-      <span className="flex-1 font-black text-sm tracking-tight group-hover:underline underline-offset-4 decoration-2 min-w-0">
-        {problem.name}
-      </span>
-
-      {/* Tags */}
-      <div className="flex flex-wrap gap-1 sm:w-52 lg:w-64 flex-shrink-0">
-        {(problem.tags || []).slice(0, 3).map((t) => (
-          <span
-            key={t}
-            className="text-[10px] font-black uppercase tracking-widest border border-current px-1.5 py-0.5 group-hover:border-white"
+        <span className="inline-flex items-center justify-between sm:justify-start gap-2 sm:w-20 shrink-0">
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-mono text-xs font-semibold text-[#2563EB] bg-[#EFF6FF] border border-[#BFDBFE] rounded-none px-2 py-0.5 sm:bg-transparent sm:border-0 sm:px-0 sm:py-0 sm:text-[#525866] hover:text-[#2563EB]"
           >
-            {t}
-          </span>
-        ))}
+            {key}
+          </a>
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Open ${problem.name} on Codeforces`}
+            className="text-[#6E7685] group-hover:text-[#2563EB] sm:hidden shrink-0"
+          >
+            <ExternalLink size={13} aria-hidden="true" />
+          </a>
+        </span>
+
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex-1 min-w-0 font-display font-semibold text-sm sm:text-[15px] text-[#111317] hover:text-[#2563EB] group-hover:text-[#2563EB] transition-colors leading-snug focus-visible:outline-none focus-visible:underline"
+        >
+          {problem.name}
+        </a>
+      </div>
+
+      {/* Clickable tag filter buttons (siblings of <a> for valid HTML) */}
+      <div className="flex flex-wrap gap-1.5 sm:w-48 lg:w-64 shrink-0">
+        {(problem.tags || []).slice(0, 3).map((t) => {
+          const active = selectedTags.includes(t);
+          return (
+            <button
+              key={t}
+              type="button"
+              aria-pressed={active}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onToggleTag(t);
+              }}
+              title={active ? `Remove tag filter: ${t}` : `Filter by tag: ${t}`}
+              className={`text-[11px] font-medium rounded-none border px-2 py-0.5 leading-tight transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+                active
+                  ? "bg-[#111317] text-white border-[#111317]"
+                  : "text-[#525866] bg-[#F7F5F0] border-[#E5E0D5] hover:border-[#2563EB] hover:text-[#2563EB] hover:bg-[#EFF6FF]"
+              }`}
+            >
+              {t}
+            </button>
+          );
+        })}
         {problem.tags?.length > 3 && (
-          <span className="text-[10px] font-black uppercase tracking-widest opacity-50">
+          <span className="text-[11px] font-medium text-[#6E7685] px-1 py-0.5">
             +{problem.tags.length - 3}
           </span>
         )}
       </div>
 
-      {/* Rating */}
-      <span className="w-14 text-center flex-shrink-0">
-        {problem.rating ? (
-          <span className="font-black text-sm">{problem.rating}</span>
-        ) : (
-          <span className="text-gray-400 font-bold text-xs">—</span>
-        )}
-      </span>
-
-
-
-            {/* Difficulty badge */}
-    <span className="w-20 text-center flex-shrink-0 hidden lg:block">
-      <span className={`text-[10px] font-black uppercase tracking-widest border-2 px-2 py-0.5
-      group-hover:text-white
-      group-hover:bg-black
-      group-hover:border-white
-          ${diffCls}`}>
-        {diffLabel}
-      </span>
-    </span>
-
-      {/* Solved count */}
-      <span className="w-20 text-right flex-shrink-0">
-        {solvedCount != null ? (
-          <span className="font-black text-sm tabular-nums">
-            {solvedCount >= 1000 ? `${(solvedCount / 1000).toFixed(1)}k` : solvedCount}
+      {/* Meta columns */}
+      <div className="flex items-center justify-between sm:justify-end gap-4 pt-2 sm:pt-0 border-t border-stone-100 sm:border-t-0 shrink-0">
+        <div className="flex items-center gap-1.5 sm:w-16 sm:justify-center">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-[#6E7685] sm:hidden">
+            Rating
           </span>
-        ) : (
-          <span className="text-gray-400 font-bold text-xs">—</span>
-        )}
-      </span>
+          {problem.rating ? (
+            <span className="font-mono text-sm font-semibold text-[#111317] tabular-nums">
+              {problem.rating}
+            </span>
+          ) : (
+            <span className="text-xs text-[#6E7685]">—</span>
+          )}
+        </div>
 
-      {/* External link arrow */}
-      <span className="w-8 text-right flex-shrink-0 text-xs font-black opacity-30 group-hover:opacity-100 hidden sm:block">
-        ↗
-      </span>
-    </a>
+        <div className="sm:w-20 lg:flex justify-center hidden">
+          <Badge tone={diffTone}>{diffLabel}</Badge>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:w-16 sm:justify-end">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-[#6E7685] sm:hidden">
+            Solved
+          </span>
+          <span className="font-mono text-xs sm:text-sm font-medium text-[#525866] tabular-nums">
+            {formattedSolved}
+          </span>
+        </div>
+
+        <div className="sm:hidden">
+          <Badge tone={diffTone}>{diffLabel}</Badge>
+        </div>
+
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Open ${problem.name} on Codeforces`}
+          className="hidden sm:flex w-6 justify-end text-[#6E7685] opacity-50 hover:opacity-100 group-hover:opacity-100 hover:text-[#2563EB] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded-none"
+        >
+          <ExternalLink size={14} aria-hidden="true" />
+        </a>
+      </div>
+    </div>
   );
 }
 
 function TagPill({ tag, selected, onToggle }) {
   return (
     <button
+      type="button"
+      aria-pressed={selected}
       onClick={() => onToggle(tag)}
-      className={`text-[11px] font-black uppercase tracking-widest border-2 border-black px-2.5 py-1 transition-colors duration-100 ${
-        selected ? "bg-black text-white" : "bg-white text-black hover:bg-gray-100"
+      className={`text-[11px] font-medium rounded-none border px-2.5 py-1 transition-colors duration-150 ${
+        selected
+          ? "bg-[#111317] text-white border-[#111317]"
+          : "bg-[#F7F5F0] text-[#525866] border-[#E5E0D5] hover:border-[#2563EB] hover:text-[#2563EB] hover:bg-[#EFF6FF]"
       }`}
     >
       {tag}
@@ -192,34 +297,62 @@ function TagPill({ tag, selected, onToggle }) {
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function PracticePage() {
-  // Data state
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlTagRaw = searchParams.get("tag") || "";
+
   const [problems, setProblems] = useState([]);
   const [statsMap, setStatsMap] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  // Filter state
   const [searchQuery, setSearchQuery] = useState("");
   const debouncedSearch = useDebounce(searchQuery, 300);
-  const [selectedTags, setSelectedTags] = useState([]);
+  const [selectedTags, setSelectedTags] = useState(() => parseTagsParam(urlTagRaw));
   const [tagInput, setTagInput] = useState("");
-  const [ratingIdx, setRatingIdx] = useState(0); // index into RATING_RANGES
+  const [ratingIdx, setRatingIdx] = useState(0);
+  const [presetId, setPresetId] = useState(null);
   const [sortBy, setSortBy] = useState("rating-asc");
   const [showTagPanel, setShowTagPanel] = useState(false);
+  const [surpriseProblem, setSurpriseProblem] = useState(null);
+  const [highlightedKey, setHighlightedKey] = useState(null);
 
-  // Pagination
   const [page, setPage] = useState(1);
 
-  // Refs
   const searchRef = useRef(null);
   const tagPanelRef = useRef(null);
+
+  // Sync tag filter whenever route query param changes externally (e.g. from AlgoVerse)
+  useEffect(() => {
+    const parsed = parseTagsParam(urlTagRaw);
+    setSelectedTags((prev) => {
+      const same =
+        prev.length === parsed.length && prev.every((t, i) => t === parsed[i]);
+      return same ? prev : parsed;
+    });
+  }, [urlTagRaw]);
+
+  const updateTagsAndUrl = useCallback(
+    (nextTags) => {
+      setSelectedTags(nextTags);
+      setPage(1);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (nextTags.length > 0) next.set("tag", nextTags.join(","));
+          else next.delete("tag");
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
 
   // ── Fetch from CF API ──────────────────────────────────────────────────────
   const fetchProblems = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      // If tags selected, pass them as filter
       const tagParam = selectedTags.length
         ? `?tags=${encodeURIComponent(selectedTags.join(";"))}`
         : "";
@@ -228,7 +361,6 @@ export default function PracticePage() {
       const json = await res.json();
       if (json.status !== "OK") throw new Error(json.comment || "CF API error");
 
-      // Build stats lookup: "contestId/index" → ProblemStatistics
       const sm = {};
       (json.result.problemStatistics || []).forEach((s) => {
         sm[`${s.contestId}/${s.index}`] = s;
@@ -243,48 +375,55 @@ export default function PracticePage() {
     }
   }, [selectedTags]);
 
-  // Initial load + reload when tags change
   useEffect(() => {
     fetchProblems();
   }, [fetchProblems]);
 
-  // Reset page to 1 when debounced search changes
   useEffect(() => {
     setPage(1);
   }, [debouncedSearch]);
 
-  // Close tag panel on outside click
   useEffect(() => {
-    const handler = (e) => {
+    const handleOutside = (e) => {
       if (tagPanelRef.current && !tagPanelRef.current.contains(e.target)) {
         setShowTagPanel(false);
       }
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    const handleEscape = (e) => {
+      if (e.key === "Escape") setShowTagPanel(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
   }, []);
 
   // ── Filtering + Sorting ────────────────────────────────────────────────────
+  const activePreset = useMemo(
+    () => DIFFICULTY_PRESETS.find((p) => p.id === presetId) || null,
+    [presetId]
+  );
+
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
-    const range = RATING_RANGES[ratingIdx];
+    const range = activePreset || RATING_RANGES[ratingIdx];
 
     return problems.filter((p) => {
-      // Search: name or contest/index
       if (q) {
         const nameMatch = p.name.toLowerCase().includes(q);
         const idMatch = `${p.contestId}/${p.index}`.toLowerCase().includes(q);
         const tagMatch = (p.tags || []).some((t) => t.toLowerCase().includes(q));
         if (!nameMatch && !idMatch && !tagMatch) return false;
       }
-      // Rating filter
       if (range.min !== 0 || range.max !== Infinity) {
         if (!p.rating) return false;
         if (p.rating < range.min || p.rating > range.max) return false;
       }
       return true;
     });
-  }, [problems, debouncedSearch, ratingIdx]);
+  }, [problems, debouncedSearch, ratingIdx, activePreset]);
 
   const sorted = useMemo(() => {
     const arr = [...filtered];
@@ -314,16 +453,51 @@ export default function PracticePage() {
     }
   }, [filtered, sortBy, statsMap]);
 
-  // Pagination
   const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
   const paginated = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  // Tag helpers
-  const toggleTag = (tag) => {
-    setSelectedTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-    );
+  const toggleTag = useCallback(
+    (tag) => {
+      const next = selectedTags.includes(tag)
+        ? selectedTags.filter((t) => t !== tag)
+        : [...selectedTags, tag];
+      updateTagsAndUrl(next);
+    },
+    [selectedTags, updateTagsAndUrl]
+  );
+
+  const togglePreset = (id) => {
+    setPresetId((prev) => (prev === id ? null : id));
+    setRatingIdx(0);
     setPage(1);
+  };
+
+  const handleSurpriseMe = () => {
+    if (sorted.length === 0) return;
+    let pickIdx = Math.floor(Math.random() * sorted.length);
+    if (sorted.length > 1 && surpriseProblem) {
+      const currKey = `${surpriseProblem.contestId}/${surpriseProblem.index}`;
+      if (`${sorted[pickIdx].contestId}/${sorted[pickIdx].index}` === currKey) {
+        pickIdx = (pickIdx + 1) % sorted.length;
+      }
+    }
+    const picked = sorted[pickIdx];
+    const pickedKey = `${picked.contestId}/${picked.index}`;
+    const targetPage = Math.floor(pickIdx / PAGE_SIZE) + 1;
+    setSurpriseProblem(picked);
+    setHighlightedKey(pickedKey);
+    setPage(targetPage);
+
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.setTimeout(() => {
+      const el = document.getElementById(
+        `problem-row-${picked.contestId}-${picked.index}`
+      );
+      el?.scrollIntoView({
+        behavior: reduced ? "auto" : "smooth",
+        block: "center",
+      });
+    }, 80);
   };
 
   const filteredTagList = ALL_TAGS.filter((t) =>
@@ -332,80 +506,130 @@ export default function PracticePage() {
 
   const clearAll = () => {
     setSearchQuery("");
-    setSelectedTags([]);
+    updateTagsAndUrl([]);
     setRatingIdx(0);
+    setPresetId(null);
     setSortBy("rating-asc");
+    setSurpriseProblem(null);
+    setHighlightedKey(null);
     setPage(1);
   };
 
   const hasFilters =
-    debouncedSearch || selectedTags.length > 0 || ratingIdx !== 0 || sortBy !== "rating-asc";
+    Boolean(debouncedSearch) ||
+    selectedTags.length > 0 ||
+    ratingIdx !== 0 ||
+    presetId !== null ||
+    sortBy !== "rating-asc";
 
-  // ── Render ─────────────────────────────────────────────────────────────────
+  const scrollToTop = () => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  };
+
   return (
-    <div className="min-h-screen bg-white text-black">
-
-      {/* ── Hero Header ─────────────────────────────────────────────────── */}
-      <div className="w-full bg-black text-white border-b-[4px] border-black">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6">
-            <div>
-              <p className="text-xs font-black uppercase tracking-[0.25em] text-gray-500 mb-3">
-                CodeLens / Practice
-              </p>
-              <h1 className="text-5xl sm:text-7xl font-black uppercase tracking-tighter leading-none">
-                Practice
-                <br />
-                <span className="text-gray-400">CP Problems</span>
-              </h1>
-              <p className="text-sm font-bold uppercase tracking-widest text-gray-400 mt-4 max-w-xl">
-                Browse the entire Codeforces problemset. Filter by rating, topic, sort by popularity — click any problem to solve it on Codeforces.
-              </p>
-            </div>
-            <div className="flex flex-col items-start sm:items-end gap-2">
-              <div className="text-5xl font-black tracking-tighter tabular-nums">
-                {loading ? "—" : problems.length.toLocaleString()}
+    <div className="min-h-screen bg-white text-[#111317]">
+      {/* ── Obsidian Glyph Field Header Plate ───────────────────────────── */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-6">
+        <GlyphFieldPlate
+          theme="obsidian"
+          className="rounded-none border border-white/10 plate-shadow-lg"
+        >
+          <div className="text-slate-50 px-6 sm:px-10 py-9 sm:py-12">
+            <div className="relative flex flex-col lg:flex-row lg:items-end justify-between gap-8">
+              <div className="max-w-2xl">
+                <SectionEyebrow dark dotColor="#2563EB" className="mb-4">
+                  CodeLens / Practice Arena
+                </SectionEyebrow>
+                <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-tight leading-[1.06] text-white">
+                  Practice{" "}
+                  <span className="font-semibold text-[#93C5FD]">
+                    curated
+                  </span>{" "}
+                  CP problems
+                </h1>
+                <p className="mt-4 text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
+                  Browse the complete Codeforces problemset live. Filter by rating band,
+                  click any tag chip to narrow topics, or launch a random match — open
+                  problems directly on Codeforces.
+                </p>
               </div>
-              <span className="text-xs font-black uppercase tracking-[0.2em] text-gray-500">
-                Total Problems
-              </span>
+
+              <div className="flex flex-wrap sm:flex-nowrap items-stretch gap-3 shrink-0">
+                <div className="rounded-none bg-[#2563EB] text-white px-6 py-4 min-w-[160px] flex flex-col justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-blue-100">
+                    <Sparkles size={12} />
+                    Live Index
+                  </span>
+                  <div className="mt-2 font-mono text-3xl sm:text-4xl font-semibold tabular-nums leading-none">
+                    {loading ? "—" : problems.length.toLocaleString()}
+                  </div>
+                  <span className="mt-1.5 text-xs text-blue-100">
+                    {selectedTags.length > 0 ? "Matching tags" : "Total problems"}
+                  </span>
+                </div>
+
+                <div className="rounded-none bg-white/[0.06] border border-white/10 px-5 py-4 min-w-[130px] flex flex-col justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                    Topics
+                  </span>
+                  <div className="mt-2 font-mono text-3xl font-semibold tabular-nums text-white leading-none">
+                    {ALL_TAGS.length}
+                  </div>
+                  <span className="mt-1.5 text-xs text-slate-400">Filterable tags</span>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+        </GlyphFieldPlate>
+      </section>
 
-      {/* ── Filters Bar ─────────────────────────────────────────────────── */}
-      <div className="sticky top-[57px] z-40 bg-white border-b-[4px] border-black">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-          <div className="flex flex-col lg:flex-row gap-3">
-
+      {/* ── Sticky Filter Bar ───────────────────────────────────────────── */}
+      <div className="sticky top-[var(--nav-height)] z-40 bg-white/95 backdrop-blur-md border-b border-stone-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+          <div className="flex flex-col lg:flex-row gap-2.5">
             {/* Search */}
-            <div className="flex-1 flex items-center border-[3px] border-black min-w-0">
-              <span className="pl-4 pr-2 text-lg flex-shrink-0 select-none font-black">⌕</span>
+            <div className="flex-1 flex items-center rounded-none border border-stone-200 bg-[#F7F5F0]/70 focus-within:bg-white focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-[#2563EB]/15 transition-all min-w-0">
+              <Search
+                size={16}
+                className="ml-3.5 mr-2.5 text-[#6E7685] shrink-0"
+                aria-hidden="true"
+              />
               <input
                 ref={searchRef}
                 type="text"
-                placeholder="Search by name, ID, or tag…"
+                aria-label="Search problems by name, ID, or tag"
+                placeholder="Search by problem name, ID (e.g. 1900/A), or tag…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="flex-1 py-3 pr-4 bg-transparent font-bold text-sm uppercase tracking-widest outline-none placeholder:text-gray-400 placeholder:normal-case min-w-0"
+                className="flex-1 py-2.5 pr-3 bg-transparent text-sm text-[#111317] placeholder:text-[#6E7685] outline-none min-w-0"
               />
               {searchQuery && (
                 <button
-                  onClick={() => { setSearchQuery(""); searchRef.current?.focus(); }}
-                  className="px-3 text-gray-500 hover:text-black font-black text-lg flex-shrink-0"
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setSearchQuery("");
+                    searchRef.current?.focus();
+                  }}
+                  className="mr-2 p-1 rounded-none text-[#6E7685] hover:text-[#111317] hover:bg-stone-200/70 transition-colors shrink-0"
                 >
-                  ×
+                  <X size={14} />
                 </button>
               )}
             </div>
 
-            {/* Rating filter */}
-            <div className="flex-shrink-0">
+            <div className="grid grid-cols-2 sm:flex items-stretch gap-2.5 shrink-0">
+              {/* Rating filter */}
               <select
+                aria-label="Filter by exact rating"
                 value={ratingIdx}
-                onChange={(e) => { setRatingIdx(Number(e.target.value)); setPage(1); }}
-                className="h-full border-[3px] border-black bg-white font-black text-xs uppercase tracking-widest px-4 py-3 outline-none cursor-pointer w-full lg:w-auto"
+                onChange={(e) => {
+                  setRatingIdx(Number(e.target.value));
+                  setPresetId(null);
+                  setPage(1);
+                }}
+                className="rounded-none border border-stone-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#111317] outline-none cursor-pointer hover:border-stone-300 focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
               >
                 {RATING_RANGES.map((r, i) => (
                   <option key={r.label} value={i}>
@@ -413,14 +637,16 @@ export default function PracticePage() {
                   </option>
                 ))}
               </select>
-            </div>
 
-            {/* Sort */}
-            <div className="flex-shrink-0">
+              {/* Sort */}
               <select
+                aria-label="Sort problems"
                 value={sortBy}
-                onChange={(e) => { setSortBy(e.target.value); setPage(1); }}
-                className="h-full border-[3px] border-black bg-white font-black text-xs uppercase tracking-widest px-4 py-3 outline-none cursor-pointer w-full lg:w-auto"
+                onChange={(e) => {
+                  setSortBy(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-none border border-stone-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#111317] outline-none cursor-pointer hover:border-stone-300 focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
               >
                 {SORT_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>
@@ -428,91 +654,162 @@ export default function PracticePage() {
                   </option>
                 ))}
               </select>
-            </div>
 
-            {/* Tags toggle */}
-            <div className="relative flex-shrink-0" ref={tagPanelRef}>
-              <button
-                onClick={() => setShowTagPanel((v) => !v)}
-                className={`h-full border-[3px] border-black px-4 py-3 font-black text-xs uppercase tracking-widest transition-colors w-full lg:w-auto ${
-                  selectedTags.length > 0 || showTagPanel
-                    ? "bg-black text-white"
-                    : "bg-white text-black hover:bg-gray-100"
-                }`}
-              >
-                Tags{selectedTags.length > 0 ? ` (${selectedTags.length})` : ""} {showTagPanel ? "▴" : "▾"}
-              </button>
+              {/* Tags toggle + mobile-safe popover */}
+              <div className="relative" ref={tagPanelRef}>
+                <button
+                  type="button"
+                  aria-expanded={showTagPanel}
+                  aria-haspopup="true"
+                  onClick={() => setShowTagPanel((v) => !v)}
+                  className={`w-full h-full inline-flex items-center justify-center gap-2 rounded-none border px-4 py-2.5 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
+                    selectedTags.length > 0 || showTagPanel
+                      ? "bg-[#111317] text-white border-[#111317]"
+                      : "bg-white text-[#111317] border-stone-200 hover:bg-[#F7F5F0] hover:border-stone-300"
+                  }`}
+                >
+                  <Tag size={14} />
+                  <span>Tags{selectedTags.length > 0 ? ` (${selectedTags.length})` : ""}</span>
+                  {showTagPanel ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
 
-              {/* Tag dropdown panel */}
-              {showTagPanel && (
-                <div className="absolute top-full right-0 mt-1 w-[360px] bg-white border-[3px] border-black z-50 shadow-[6px_6px_0_0_rgba(0,0,0,1)]">
-                  <div className="p-3 border-b-[2px] border-black">
-                    <input
-                      type="text"
-                      placeholder="Search tags…"
-                      value={tagInput}
-                      onChange={(e) => setTagInput(e.target.value)}
-                      className="w-full border-[2px] border-black px-3 py-2 font-bold text-xs uppercase tracking-widest outline-none"
-                    />
-                  </div>
-                  <div className="p-3 flex flex-wrap gap-2 max-h-60 overflow-y-auto">
-                    {filteredTagList.map((t) => (
-                      <TagPill
-                        key={t}
-                        tag={t}
-                        selected={selectedTags.includes(t)}
-                        onToggle={toggleTag}
-                      />
-                    ))}
-                  </div>
-                  {selectedTags.length > 0 && (
-                    <div className="border-t-[2px] border-black p-3 flex justify-between items-center">
-                      <span className="text-xs font-black uppercase tracking-widest text-gray-600">
-                        {selectedTags.length} selected
-                      </span>
-                      <button
-                        onClick={() => setSelectedTags([])}
-                        className="text-xs font-black uppercase tracking-widest text-black hover:underline"
-                      >
-                        Clear Tags
-                      </button>
+                {showTagPanel && (
+                  <div className="absolute top-full right-0 mt-2 w-[min(360px,calc(100vw-2rem))] rounded-none bg-white border border-stone-200 z-50 popover-shadow overflow-hidden">
+                    <div className="p-3 border-b border-stone-100 bg-[#F7F5F0]/60">
+                      <div className="flex items-center rounded-none border border-stone-200 bg-white px-2.5">
+                        <Search size={13} className="text-[#6E7685] shrink-0" />
+                        <input
+                          type="text"
+                          aria-label="Filter topic tags"
+                          placeholder="Filter tags…"
+                          value={tagInput}
+                          onChange={(e) => setTagInput(e.target.value)}
+                          className="w-full px-2 py-2 text-xs text-[#111317] placeholder:text-[#6E7685] outline-none bg-transparent"
+                        />
+                        {tagInput && (
+                          <button
+                            type="button"
+                            onClick={() => setTagInput("")}
+                            className="text-[#6E7685] hover:text-[#111317]"
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </div>
-              )}
+                    <div className="p-3 flex flex-wrap gap-1.5 max-h-64 overflow-y-auto">
+                      {filteredTagList.length === 0 ? (
+                        <p className="text-xs text-[#6E7685] py-4 w-full text-center">
+                          No tags matching “{tagInput}”
+                        </p>
+                      ) : (
+                        filteredTagList.map((t) => (
+                          <TagPill
+                            key={t}
+                            tag={t}
+                            selected={selectedTags.includes(t)}
+                            onToggle={toggleTag}
+                          />
+                        ))
+                      )}
+                    </div>
+                    {selectedTags.length > 0 && (
+                      <div className="border-t border-stone-100 bg-[#F7F5F0]/60 px-3 py-2.5 flex justify-between items-center">
+                        <span className="text-xs font-medium text-[#525866]">
+                          {selectedTags.length} selected
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateTagsAndUrl([])}
+                          className="text-xs font-semibold text-[#2563EB] hover:text-[#1D4ED8] transition-colors"
+                        >
+                          Clear Tags
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Surprise Me */}
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={handleSurpriseMe}
+                disabled={loading || sorted.length === 0}
+                className="whitespace-nowrap border-[#E5E0D5] bg-[#FEF7E0] text-[#92400E] hover:bg-[#FDE68A]/70 hover:text-[#78350F]"
+              >
+                <Shuffle size={14} />
+                Surprise Me
+              </Button>
             </div>
           </div>
 
           {/* Active filter chips */}
           {hasFilters && (
             <div className="flex flex-wrap items-center gap-2 mt-3">
-              <span className="text-xs font-black uppercase tracking-widest text-gray-400">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6E7685]">
                 Active:
               </span>
               {debouncedSearch && (
-                <span className="text-xs font-black uppercase tracking-widest border-[2px] border-black px-2 py-0.5 flex items-center gap-1">
-                  "{debouncedSearch}"
-                  <button onClick={() => setSearchQuery("")} className="hover:opacity-60">×</button>
+                <span className="inline-flex items-center gap-1 rounded-none border border-stone-200 bg-[#F7F5F0] px-2.5 py-0.5 text-xs font-medium text-[#111317]">
+                  “{debouncedSearch}”
+                  <button
+                    type="button"
+                    aria-label="Remove search filter"
+                    onClick={() => setSearchQuery("")}
+                    className="text-[#6E7685] hover:text-[#111317]"
+                  >
+                    <X size={12} />
+                  </button>
                 </span>
               )}
-              {ratingIdx !== 0 && (
-                <span className="text-xs font-black uppercase tracking-widest border-[2px] border-black px-2 py-0.5 flex items-center gap-1">
+              {activePreset && (
+                <span className="inline-flex items-center gap-1 rounded-none border border-[#FDE68A] bg-[#FEF7E0] px-2.5 py-0.5 text-xs font-medium text-[#92400E]">
+                  Band: {activePreset.label}
+                  <button
+                    type="button"
+                    aria-label="Remove rating band filter"
+                    onClick={() => setPresetId(null)}
+                    className="text-[#B45309] hover:text-[#78350F]"
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              )}
+              {ratingIdx !== 0 && !activePreset && (
+                <span className="inline-flex items-center gap-1 rounded-none border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-medium text-[#1D4ED8]">
                   Rating: {RATING_RANGES[ratingIdx].label}
-                  <button onClick={() => setRatingIdx(0)} className="hover:opacity-60">×</button>
+                  <button
+                    type="button"
+                    aria-label="Remove rating filter"
+                    onClick={() => setRatingIdx(0)}
+                    className="text-[#2563EB] hover:text-[#1E40AF]"
+                  >
+                    <X size={12} />
+                  </button>
                 </span>
               )}
               {selectedTags.map((t) => (
                 <span
                   key={t}
-                  className="text-xs font-black uppercase tracking-widest border-[2px] border-black bg-black text-white px-2 py-0.5 flex items-center gap-1"
+                  className="inline-flex items-center gap-1 rounded-none bg-[#111317] text-white px-2.5 py-0.5 text-xs font-medium"
                 >
                   {t}
-                  <button onClick={() => toggleTag(t)} className="hover:opacity-60">×</button>
+                  <button
+                    type="button"
+                    aria-label={`Remove tag ${t}`}
+                    onClick={() => toggleTag(t)}
+                    className="text-slate-300 hover:text-white"
+                  >
+                    <X size={12} />
+                  </button>
                 </span>
               ))}
               <button
+                type="button"
                 onClick={clearAll}
-                className="text-xs font-black uppercase tracking-widest text-gray-500 hover:text-black underline underline-offset-4 ml-2"
+                className="text-xs font-semibold text-[#525866] hover:text-[#F15A29] transition-colors ml-1"
               >
                 Clear All
               </button>
@@ -521,116 +818,209 @@ export default function PracticePage() {
         </div>
       </div>
 
-      {/* ── Content ─────────────────────────────────────────────────────── */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-
-        {/* Stats row */}
+      {/* ── Main Content ────────────────────────────────────────────────── */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        {/* Difficulty quick-filter presets + counts */}
         {!loading && !error && (
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-            <div className="flex items-center gap-4">
-              <span className="text-sm font-black uppercase tracking-widest">
-                {sorted.length.toLocaleString()} Problems
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span className="text-sm font-semibold text-[#111317] font-mono tabular-nums">
+                {sorted.length.toLocaleString()} problems
               </span>
               {sorted.length !== problems.length && (
-                <span className="text-xs font-bold uppercase tracking-widest text-gray-400">
+                <span className="text-xs text-[#6E7685]">
                   (filtered from {problems.length.toLocaleString()})
                 </span>
               )}
+              <div
+                className="flex flex-wrap items-center gap-1.5 sm:pl-2 sm:border-l sm:border-stone-200"
+                role="group"
+                aria-label="Difficulty band quick filters"
+              >
+                {DIFFICULTY_PRESETS.map((preset) => {
+                  const isActive = presetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => togglePreset(preset.id)}
+                      className={`rounded-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 ${
+                        isActive
+                          ? `ring-2 ring-offset-1 ${preset.ring} scale-[1.03]`
+                          : "opacity-85 hover:opacity-100"
+                      }`}
+                    >
+                      <Badge tone={preset.tone}>{preset.label}</Badge>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <span className="text-xs font-bold uppercase tracking-widest text-gray-400">
+            <span className="text-xs font-mono text-[#6E7685] tabular-nums shrink-0">
               Page {page} of {totalPages || 1}
             </span>
           </div>
         )}
 
-        {/* Loading */}
-        {loading && <Spinner />}
+        {/* Surprise Me Quick Launch Card */}
+        {surpriseProblem && !loading && !error && (
+          <Plate
+            variant="paper"
+            padding="md"
+            className="mb-5 border-[#FDE68A] bg-[#FEF7E0]/75 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#B45309]">
+                  <Shuffle size={12} />
+                  Random Pick
+                </span>
+                <Badge tone={getDifficultyMeta(surpriseProblem.rating).tone}>
+                  {surpriseProblem.rating || "Unrated"}
+                </Badge>
+                <span className="font-mono text-xs text-[#6E7685]">
+                  {surpriseProblem.contestId}/{surpriseProblem.index}
+                </span>
+              </div>
+              <h2 className="font-display text-lg font-semibold text-[#111317] truncate">
+                {surpriseProblem.name}
+              </h2>
+              {surpriseProblem.tags?.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {surpriseProblem.tags.slice(0, 4).map((t) => (
+                    <span
+                      key={t}
+                      className="text-[11px] font-medium text-[#525866] bg-white border border-[#E5E0D5] rounded-none px-2 py-0.5"
+                    >
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
 
-        {/* Error */}
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                as="a"
+                href={`${CF_BASE}/${surpriseProblem.contestId}/${surpriseProblem.index}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="primary"
+                size="sm"
+              >
+                Open on Codeforces
+                <ArrowUpRight size={14} />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleSurpriseMe}
+                disabled={sorted.length <= 1}
+              >
+                <Shuffle size={13} />
+                Re-roll
+              </Button>
+              <button
+                type="button"
+                aria-label="Dismiss random pick"
+                onClick={() => {
+                  setSurpriseProblem(null);
+                  setHighlightedKey(null);
+                }}
+                className="p-2 rounded-none text-[#6E7685] hover:text-[#111317] hover:bg-white/80 transition-colors"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </Plate>
+        )}
+
+        {loading && <LoadingState />}
+
         {error && !loading && (
           <ErrorBanner message={error} onRetry={fetchProblems} />
         )}
 
-        {/* Problem list */}
         {!loading && !error && (
           <>
             {sorted.length === 0 ? (
-              <div className="border-[4px] border-black p-16 text-center">
-                <div className="text-8xl font-black tracking-tighter text-gray-100 select-none mb-4">
-                  ∅
+              <Plate variant="paper" padding="lg" className="text-center my-4">
+                <div className="flex flex-col items-center gap-3 py-6">
+                  <EmptyStateSpot className="w-36 h-28" />
+                  <h2 className="text-lg font-display font-semibold text-[#111317]">
+                    No Problems Found
+                  </h2>
+                  <p className="text-sm text-[#525866] max-w-md">
+                    Try broadening your search query, choosing a different rating band, or
+                    removing one of your topic tags.
+                  </p>
+                  <Button variant="primary" size="md" onClick={clearAll} className="mt-2">
+                    Clear All Filters
+                  </Button>
                 </div>
-                <p className="font-black uppercase tracking-widest text-lg mb-2">
-                  No Problems Found
-                </p>
-                <p className="text-sm font-bold uppercase tracking-widest text-gray-400 mb-6">
-                  Try adjusting your filters or search query.
-                </p>
-                <button
-                  onClick={clearAll}
-                  className="px-8 py-3 bg-black text-white font-black uppercase tracking-widest text-sm border-[4px] border-black hover:bg-gray-900 transition-colors"
-                >
-                  Clear All Filters
-                </button>
-              </div>
+              </Plate>
             ) : (
-              <div className="border-[4px] border-black shadow-[6px_6px_0_0_rgba(0,0,0,1)]">
-                {/* Table header */}
-                <div className="hidden sm:flex items-center gap-0 border-b-[4px] border-black px-4 py-3 bg-black text-white">
-                  <span className="hidden sm:block w-10 text-xs font-black uppercase tracking-widest text-gray-400 flex-shrink-0">
-                    #
-                  </span>
-                  <span className="w-20 text-xs font-black uppercase tracking-widest text-gray-400 flex-shrink-0">
-                    ID
-                  </span>
-                  <span className="flex-1 text-xs font-black uppercase tracking-widest text-gray-400">
-                    Problem Name
-                  </span>
-                  <span className="w-52 lg:w-64 text-xs font-black uppercase tracking-widest text-gray-400 flex-shrink-0">
-                    Tags
-                  </span>
-                  <span className="w-14 text-center text-xs font-black uppercase tracking-widest text-gray-400 flex-shrink-0">
-                    Rating
-                  </span>
-                  <span className="w-20 hidden lg:block text-center text-xs font-black uppercase tracking-widest text-gray-400 flex-shrink-0">
-                    Level
-                  </span>
-                  <span className="w-20 text-right text-xs font-black uppercase tracking-widest text-gray-400 flex-shrink-0">
-                    Solved
-                  </span>
-                  <span className="w-8 hidden sm:block flex-shrink-0" />
+              <Plate variant="white" padding="none" className="overflow-hidden">
+                {/* Table header (desktop) */}
+                <div className="hidden sm:flex items-center gap-3 px-5 py-3 bg-[#F7F5F0] border-b border-stone-200 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6E7685]">
+                  <span className="w-10 shrink-0">#</span>
+                  <span className="w-20 shrink-0">ID</span>
+                  <span className="flex-1 min-w-0">Problem Name</span>
+                  <span className="w-48 lg:w-64 shrink-0">Topics</span>
+                  <span className="w-16 text-center shrink-0">Rating</span>
+                  <span className="w-20 hidden lg:block text-center shrink-0">Level</span>
+                  <span className="w-16 text-right shrink-0">Solved</span>
+                  <span className="w-6 shrink-0" />
                 </div>
 
-                {/* Rows */}
-                {paginated.map((p, i) => (
-                  <ProblemRow
-                    key={`${p.contestId}-${p.index}`}
-                    problem={p}
-                    stats={statsMap[`${p.contestId}/${p.index}`]}
-                    index={(page - 1) * PAGE_SIZE + i}
-                  />
-                ))}
-              </div>
+                <div>
+                  {paginated.map((p, i) => {
+                    const key = `${p.contestId}/${p.index}`;
+                    return (
+                      <ProblemRow
+                        key={`${p.contestId}-${p.index}`}
+                        problem={p}
+                        stats={statsMap[key]}
+                        index={(page - 1) * PAGE_SIZE + i}
+                        selectedTags={selectedTags}
+                        onToggleTag={toggleTag}
+                        isHighlighted={highlightedKey === key}
+                      />
+                    );
+                  })}
+                </div>
+              </Plate>
             )}
 
-            {/* ── Pagination ─────────────────────────────────────────── */}
+            {/* Pagination */}
             {totalPages > 1 && (
               <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
-                <button
-                  onClick={() => { setPage(1); window.scrollTo({ top: 0 }); }}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label="First page"
+                  onClick={() => {
+                    setPage(1);
+                    scrollToTop();
+                  }}
                   disabled={page === 1}
-                  className="px-3 py-2 border-[3px] border-black font-black text-xs uppercase tracking-widest hover:bg-black hover:text-white transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                 >
-                  ««
-                </button>
-                <button
-                  onClick={() => { setPage((p) => Math.max(1, p - 1)); window.scrollTo({ top: 0 }); }}
+                  <ChevronsLeft size={14} />
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setPage((p) => Math.max(1, p - 1));
+                    scrollToTop();
+                  }}
                   disabled={page === 1}
-                  className="px-4 py-2 border-[3px] border-black font-black text-xs uppercase tracking-widest hover:bg-black hover:text-white transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                 >
-                  ‹ Prev
-                </button>
+                  <ChevronLeft size={14} />
+                  Prev
+                </Button>
 
-                {/* Page numbers */}
                 {(() => {
                   const pages = [];
                   const start = Math.max(1, page - 2);
@@ -639,11 +1029,16 @@ export default function PracticePage() {
                     pages.push(
                       <button
                         key={pg}
-                        onClick={() => { setPage(pg); window.scrollTo({ top: 0 }); }}
-                        className={`w-10 h-10 border-[3px] border-black font-black text-xs transition-colors ${
+                        type="button"
+                        aria-current={pg === page ? "page" : undefined}
+                        onClick={() => {
+                          setPage(pg);
+                          scrollToTop();
+                        }}
+                        className={`w-9 h-9 rounded-none border font-mono text-xs font-semibold tabular-nums transition-colors ${
                           pg === page
-                            ? "bg-black text-white"
-                            : "bg-white text-black hover:bg-gray-100"
+                            ? "bg-[#111317] text-white border-[#111317]"
+                            : "bg-white text-[#525866] border-stone-200 hover:bg-[#F7F5F0] hover:text-[#111317]"
                         }`}
                       >
                         {pg}
@@ -653,23 +1048,34 @@ export default function PracticePage() {
                   return pages;
                 })()}
 
-                <button
-                  onClick={() => { setPage((p) => Math.min(totalPages, p + 1)); window.scrollTo({ top: 0 }); }}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setPage((p) => Math.min(totalPages, p + 1));
+                    scrollToTop();
+                  }}
                   disabled={page === totalPages}
-                  className="px-4 py-2 border-[3px] border-black font-black text-xs uppercase tracking-widest hover:bg-black hover:text-white transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                 >
-                  Next ›
-                </button>
-                <button
-                  onClick={() => { setPage(totalPages); window.scrollTo({ top: 0 }); }}
+                  Next
+                  <ChevronRight size={14} />
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label="Last page"
+                  onClick={() => {
+                    setPage(totalPages);
+                    scrollToTop();
+                  }}
                   disabled={page === totalPages}
-                  className="px-3 py-2 border-[3px] border-black font-black text-xs uppercase tracking-widest hover:bg-black hover:text-white transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                 >
-                  »»
-                </button>
+                  <ChevronsRight size={14} />
+                </Button>
 
-                <span className="text-xs font-bold uppercase tracking-widest text-gray-500 ml-4">
-                  {((page - 1) * PAGE_SIZE) + 1}–{Math.min(page * PAGE_SIZE, sorted.length)} of {sorted.length.toLocaleString()}
+                <span className="text-xs font-mono text-[#6E7685] tabular-nums ml-2">
+                  {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, sorted.length)} of{" "}
+                  {sorted.length.toLocaleString()}
                 </span>
               </div>
             )}
@@ -677,23 +1083,21 @@ export default function PracticePage() {
         )}
       </div>
 
-      {/* ── Footer Info Strip ───────────────────────────────────────────── */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16 mt-4">
-        <div className="border-t-[4px] border-black pt-6 flex flex-wrap items-center justify-between gap-4">
-          <p className="text-xs font-bold uppercase tracking-widest text-gray-400">
+      {/* ── Footer Attribution Strip ────────────────────────────────────── */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-14 mt-4">
+        <div className="border-t border-stone-200 pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6E7685]">
+          <p>
             Data sourced live from{" "}
             <a
               href="https://codeforces.com/api/problemset.problems"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-black font-black underline underline-offset-4 decoration-2 hover:opacity-60"
+              className="font-semibold text-[#111317] hover:text-[#2563EB] underline underline-offset-4 decoration-stone-300 hover:decoration-[#2563EB] transition-colors"
             >
               Codeforces Problemset API
             </a>
           </p>
-          <p className="text-xs font-bold uppercase tracking-widest text-gray-400">
-            API limit: 1 req / 2s · Click any problem to solve on Codeforces ↗
-          </p>
+          <p>Rate limit: 1 req / 2s · Opens problem directly on Codeforces</p>
         </div>
       </div>
     </div>

@@ -5,16 +5,12 @@ import { useAuth } from "../../context/AuthContext";
 import { useReminders } from "../../context/ReminderContext";
 
 const DUE_SOON_WINDOW_MS = 24 * 60 * 60 * 1000; // badge counts contests starting in <24h
-const NOW_REFRESH_INTERVAL_MS = 60_000; // due-soon badge only needs minute-level freshness
+const NOW_REFRESH_INTERVAL_MS = 60_000;
 
-export default function ContestReminderBell() {
+export default function ContestReminderBell({ dark = false }) {
   const { isAuthenticated } = useAuth();
   const { reminders } = useReminders();
 
-  // Date.now() is an impure call — it can't be invoked directly in the
-  // render body (react-hooks/purity). Reading it once via useState's lazy
-  // initializer, then refreshing on an interval, matches the same pattern
-  // already used for "now" elsewhere in this codebase (see useContests.js).
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -22,7 +18,6 @@ export default function ContestReminderBell() {
     return () => clearInterval(id);
   }, []);
 
-  // All hooks above must run unconditionally before this early return.
   if (!isAuthenticated) return null;
 
   const dueSoonCount = reminders.filter((c) => {
@@ -40,13 +35,19 @@ export default function ContestReminderBell() {
       to="/contests/codeforces"
       aria-label={accessibleLabel}
       title="Upcoming contest reminders"
-      className="relative flex items-center justify-center w-8 h-8 text-zinc-500 hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 transition-colors duration-150"
+      className={`relative flex items-center justify-center w-9 h-9 rounded-none border transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F15A29] ${
+        dark
+          ? "border-white/15 text-slate-300 hover:text-white hover:bg-white/10"
+          : "border-stone-200/80 text-[#525866] hover:text-[#111317] hover:bg-[#F7F5F0]"
+      }`}
     >
-      <Bell size={18} strokeWidth={2} aria-hidden="true" />
+      <Bell size={16} strokeWidth={2} aria-hidden="true" />
       {dueSoonCount > 0 && (
         <span
           aria-hidden="true"
-          className="absolute -top-1 -right-1 flex items-center justify-center min-w-[16px] h-4 px-1 bg-red-600 text-white text-[10px] font-bold rounded-full leading-none"
+          className={`absolute -top-1 -right-1 flex items-center justify-center min-w-[17px] h-[17px] px-1 bg-[#F15A29] text-white text-[10px] font-bold rounded-none leading-none ring-2 ${
+            dark ? "ring-[#0E1117]" : "ring-white"
+          }`}
         >
           {dueSoonCount > 9 ? "9+" : dueSoonCount}
         </span>

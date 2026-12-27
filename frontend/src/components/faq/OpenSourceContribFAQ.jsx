@@ -1,26 +1,15 @@
 import { openSourceContribFaqs } from "../../data/faqs/openSourceContrib";
-import FAQAccordion from "./FAQAccordion";
+import FAQSectionBlock from "./FAQSectionBlock";
 
-export default function OpenSourceContribFAQ() {
+export default function OpenSourceContribFAQ({ faqs = openSourceContribFaqs }) {
   return (
-    <section
-      aria-labelledby="opensource-title"
-      className="py-20 px-6 sm:px-10 lg:px-16 bg-white text-black border-b-4 border-black"
-    >
-
-      <div className="mx-auto max-w-7xl">
-
-        <h2
-          id="opensource-title"
-          className="text-4xl font-black uppercase mb-8"
-        >
-          Open Source Contribution
-        </h2>
-
-        <FAQAccordion faqs={openSourceContribFaqs} />
-
-      </div> 
-
-    </section>
+    <FAQSectionBlock
+      id="open-source"
+      titleId="opensource-title"
+      eyebrow="Contributing"
+      dotColor="#10B981"
+      title="Open Source Contribution"
+      faqs={faqs}
+    />
   );
 }

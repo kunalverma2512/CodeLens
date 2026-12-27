@@ -1,123 +1,364 @@
+import { useMemo, useState } from "react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Bug,
+  Check,
+  Copy,
+  GitBranch,
+  Mail,
+  MessageSquare,
+  RotateCcw,
+} from "lucide-react";
+import { Plate, Button, SectionEyebrow } from "../components/ui/Primitives";
+import { SpotlightCard } from "../components/plates/TactilePrimitives";
+
+const communityLinks = [
+  {
+    name: "GitHub Repository",
+    desc: "Source code, stars & pull requests",
+    href: "https://github.com/kunalverma2512/CodeLens",
+    accent: "neutral",
+    icon: GitBranch,
+  },
+  {
+    name: "GitHub Discussions",
+    desc: "Questions, ideas & architecture feedback",
+    href: "https://github.com/kunalverma2512/CodeLens/discussions",
+    accent: "cobalt",
+    icon: MessageSquare,
+  },
+  {
+    name: "GitHub Issues",
+    desc: "Track bugs and feature requests openly",
+    href: "https://github.com/kunalverma2512/CodeLens/issues",
+    accent: "coral",
+    icon: Bug,
+  },
+  {
+    name: "Discord Community",
+    desc: "Chat directly with learners & contributors",
+    href: "https://discord.com/invite/afd3zBsn",
+    accent: "emerald",
+    icon: MessageSquare,
+  },
+];
+
+const inputClassName =
+  "w-full rounded-none border border-stone-200 bg-white px-4 py-3 text-sm text-[#111317] placeholder:text-[#6E7685] transition-colors focus:border-[#111317] focus:outline-none focus:ring-2 focus:ring-[#F15A29]/25";
+
+const labelClassName = "block text-xs font-semibold text-[#525866] mb-1.5";
+
 const Contact = () => {
-    const handleSubmit = (e) => {
-        e.preventDefault();
-        alert("Message sent!");
-        e.currentTarget.reset();
-    };
+  const [formData, setFormData] = useState({
+    firstName: "",
+    lastName: "",
+    email: "",
+    subject: "",
+    message: "",
+  });
+  const [draftReady, setDraftReady] = useState(false);
+  const [copied, setCopied] = useState(false);
 
-    return (
-        <main>
-            
-            <section className="border-b-4 border-black px-6 py-20 sm:px-10 lg:px-16 lg:py-28">
-                <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:items-end">
-                    <div className="flex flex-col gap-3">
-                        <p className="mb-5 text-xs font-black uppercase tracking-[0.28em] text-black">
-                            Get in touch
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    setDraftReady(true);
+  };
+
+  const fullName = `${formData.firstName} ${formData.lastName}`.trim() || "Developer";
+  const draftSubject = formData.subject.trim() || "Message for CodeLens maintainers";
+
+  const formattedMessage = useMemo(() => {
+    const lines = [
+      `Subject: ${draftSubject}`,
+      `From: ${fullName}${formData.email ? ` (${formData.email})` : ""}`,
+      "",
+      formData.message.trim() || "(No additional message body provided.)",
+    ];
+    return lines.join("\n");
+  }, [draftSubject, fullName, formData.email, formData.message]);
+
+  const discussionsUrl = useMemo(() => {
+    const params = new URLSearchParams({
+      category: "general",
+      title: draftSubject,
+      body: formattedMessage,
+    });
+    return `https://github.com/kunalverma2512/CodeLens/discussions/new?${params.toString()}`;
+  }, [draftSubject, formattedMessage]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(formattedMessage);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = formattedMessage;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "absolute";
+      textarea.style.left = "-9999px";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    }
+  };
+
+  return (
+    <div className="w-full bg-white text-[#111317]">
+      <section className="bg-white border-b border-stone-200/80 px-6 sm:px-10 lg:px-16 py-16 sm:py-24">
+        <div className="mx-auto max-w-6xl grid lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+          {/* Left column */}
+          <div className="lg:col-span-5 flex flex-col">
+            <SectionEyebrow dotColor="#F15A29" className="mb-4">
+              Get in touch
+            </SectionEyebrow>
+
+            <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight leading-[1.08] text-[#111317] mb-5">
+              Connect with the{" "}
+              <span className="text-[#6E7685]">open-source</span>{" "}
+              maintainers.
+            </h1>
+
+            <p className="text-base text-[#525866] leading-relaxed mb-8">
+              CodeLens does not run a hidden contact inbox. Prepare your note
+              here and share it directly in GitHub Discussions or reach the
+              community channels below.
+            </p>
+
+            {/* Ruled Architectural Channel Ledger */}
+            <div className="border border-stone-200/90 bg-white divide-y divide-stone-200/90">
+              {communityLinks.map((item, idx) => {
+                const Icon = item.icon;
+                return (
+                  <a
+                    key={item.name}
+                    href={item.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex items-center justify-between gap-4 px-4 sm:px-5 py-4 transition-colors hover:bg-[#F7F5F0]/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F15A29]"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="font-mono text-[11px] font-semibold text-[#6E7685] tabular-nums shrink-0">
+                        {String(idx + 1).padStart(2, "0")}
+                      </span>
+                      <span className="h-9 w-9 rounded-none bg-[#F7F5F0] border border-stone-200 flex items-center justify-center shrink-0 text-[#111317] group-hover:bg-[#111317] group-hover:text-white group-hover:border-[#111317] transition-colors">
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-display text-sm font-bold text-[#111317] truncate">
+                          {item.name}
                         </p>
-                        <h1 className="text-4xl font-black uppercase leading-none tracking-tight text-black sm:text-7xl lg:text-7xl">
-                            Let's build the future together
-                        </h1>
-                        <p className="mb-5 text-xs font-black uppercase tracking-[0.28em] text-black">Have questions, partnership inquiries, or feedback? We'd love to hear from you.</p>
-                        <div className="flex flex-col gap-5">
-
-                            {[
-                                {
-                                    name: "GitHub",
-                                    desc: "Star us & contribute",
-                                    href: "https://github.com/",
-                                    icon: (
-                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
-                                        </svg>
-                                    ),
-                                },
-                                {
-                                    name: "X / Twitter",
-                                    desc: "Follow for updates",
-                                    href: "https://twitter.com/",
-                                    icon: (
-                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                            <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-                                        </svg>
-                                    ),
-                                },
-                                {
-                                    name: "LinkedIn",
-                                    desc: "Connect with the team",
-                                    href: "https://linkedin.com/",
-                                    icon: (
-                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                            <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 0 1-2.063-2.065 2.064 2.064 0 1 1 2.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
-                                        </svg>
-                                    ),
-                                },
-                                {
-                                    name: "Discord",
-                                    desc: "Join the community",
-                                    href: "https://discord.com/invite/afd3zBsn",
-                                    icon: (
-                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                            <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057c.002.022.015.042.031.056a19.9 19.9 0 0 0 5.993 3.03.077.077 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.075.075 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z" />
-                                        </svg>
-                                    ),
-                                },
-                            ].map((s) => (
-                                <a
-                                    key={s.name}
-                                    href={s.href}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="group flex items-center gap-4 hover:opacity-60 transition-opacity"
-                                >
-                                    <span className="w-9 h-9 border-2 border-black flex items-center justify-center flex-shrink-0 group-hover:bg-black group-hover:text-white transition-colors duration-150">
-                                        {s.icon}
-                                    </span>
-                                    <div className="flex flex-col leading-tight">
-                                        <span className="text-sm font-black uppercase tracking-widest text-black">
-                                            {s.name}
-                                        </span>
-                                        <span className="text-[11px] font-bold uppercase tracking-widest text-gray-400">
-                                            {s.desc}
-                                        </span>
-                                    </div>
-                                </a>
-                            ))}
-                        </div>
+                        <p className="text-xs text-[#525866] truncate">{item.desc}</p>
+                      </div>
                     </div>
+                    <ArrowUpRight className="h-4 w-4 text-[#6E7685] group-hover:text-[#F15A29] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
+                  </a>
+                );
+              })}
+            </div>
+          </div>
 
-                    <div className="border-4 border-black bg-white p-6 shadow-[6px_6px_0_0_rgba(0,0,0,1)] sm:p-8 sm:shadow-[10px_10px_0_0_rgba(0,0,0,1)]">
-                        <h2 className="text-2xl font-black uppercase leading-none tracking-tight text-black sm:text-2xl lg:text-2xl">Send us a message</h2>
-                        <p className="text-base font-bold leading-relaxed text-black sm:text-lg">
-                            Fill out the form below and we will get back to you soon
-                        </p>
-                        <form className="mt-8 flex flex-col gap-3" onSubmit={handleSubmit}>
-                            <div className="flex flex-col min-[1200px]:flex-row justify-start items-stretch gap-3 w-full">
-                                <input name="firstName" type="text" placeholder="First name" className="w-full border-2 border-black text-base font-bold leading-relaxed uppercase p-1" />
-                                <input name="lastName" type="text" placeholder="Last name" className="w-full border-2 border-black text-base font-bold leading-relaxed uppercase p-1" />
-                            </div>
-                            <input
-                                name="email"
-                                type="email"
-                                autoComplete="email"
-                                required
-                                placeholder="Email address"
-                                className="w-full border-2 border-black text-base font-bold leading-relaxed uppercase p-1"
-                            />
-                            <input name="subject" type="text" placeholder="Subject" className="w-full border-2 border-black text-base font-bold leading-relaxed uppercase p-1" />
-                            <textarea 
-                                name="message" 
-                                rows={6} 
-                                type="text" 
-                                placeholder="Your message" 
-                                className="w-full border-2 border-black text-base font-bold leading-relaxed uppercase p-1" 
-                            />
-                            <button type="submit" className="w-full sm:w-auto px-8 sm:px-12 py-4 sm:py-6 bg-black text-white text-xl sm:text-xl md:text-xl font-black uppercase tracking-widest hover:bg-gray-800 transition-colors border-4 border-black sm:border-l-[0px] rounded-none shadow-[4px_4px_0_0_rgba(0,0,0,1)] sm:shadow-[8px_8px_0_0_rgba(0,0,0,1)] sm:shadow-none sm:hover:-translate-y-1 sm:hover:shadow-[8px_8px_0_0_rgba(0,0,0,1)]">Send message</button>
-                        </form>
-                    </div>
+          {/* Right column: Message composer + ready-to-send summary */}
+          <div className="lg:col-span-7">
+            <Plate variant="white" padding="lg">
+              <div className="flex items-center gap-3 mb-2">
+                <div className="h-9 w-9 rounded-none bg-[#FFF3EE] border border-[#FCD6C8] flex items-center justify-center text-[#F15A29]">
+                  <Mail className="h-4 w-4" />
                 </div>
-            </section>
-        </main>
-    )
-}
+                <h2 className="font-display text-2xl font-bold tracking-tight text-[#111317]">
+                  Compose a message
+                </h2>
+              </div>
+              <p className="text-sm text-[#525866] mb-6">
+                Drafts stay in your browser — copy the formatted summary or open
+                it straight on GitHub Discussions so nothing gets lost.
+              </p>
 
-export default Contact
+              {draftReady ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="space-y-5"
+                >
+                  <SpotlightCard
+                    variant="paper"
+                    accent="emerald"
+                    className="p-5 sm:p-6"
+                  >
+                    <div className="flex items-center justify-between gap-3 mb-4">
+                      <div>
+                        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#047857]">
+                          Ready to send
+                        </p>
+                        <h3 className="font-display text-lg font-bold text-[#111317] mt-0.5">
+                          {draftSubject}
+                        </h3>
+                      </div>
+                      <Button
+                        type="button"
+                        onClick={() => setDraftReady(false)}
+                        variant="ghost"
+                        size="sm"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                    </div>
+
+                    <pre className="rounded-none bg-white border border-stone-200 p-4 font-mono text-xs leading-relaxed text-[#111317] whitespace-pre-wrap overflow-x-auto">
+                      {formattedMessage}
+                    </pre>
+                  </SpotlightCard>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <Button
+                      type="button"
+                      onClick={handleCopy}
+                      variant="secondary"
+                      size="lg"
+                    >
+                      {copied ? (
+                        <>
+                          <Check className="h-4 w-4 text-[#10B981]" />
+                          Copied Message
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-4 w-4" />
+                          Copy Message
+                        </>
+                      )}
+                    </Button>
+
+                    <Button
+                      as="a"
+                      href={discussionsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      variant="coral"
+                      size="lg"
+                    >
+                      Open on GitHub Discussions
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <form className="space-y-4" onSubmit={handleSubmit}>
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="contact-firstName" className={labelClassName}>
+                        First name
+                      </label>
+                      <input
+                        id="contact-firstName"
+                        name="firstName"
+                        type="text"
+                        autoComplete="given-name"
+                        value={formData.firstName}
+                        onChange={handleChange}
+                        placeholder="Ada"
+                        className={inputClassName}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="contact-lastName" className={labelClassName}>
+                        Last name
+                      </label>
+                      <input
+                        id="contact-lastName"
+                        name="lastName"
+                        type="text"
+                        autoComplete="family-name"
+                        value={formData.lastName}
+                        onChange={handleChange}
+                        placeholder="Lovelace"
+                        className={inputClassName}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="contact-email" className={labelClassName}>
+                      Email address <span className="text-[#F15A29]">*</span>
+                    </label>
+                    <input
+                      id="contact-email"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      value={formData.email}
+                      onChange={handleChange}
+                      placeholder="you@example.com"
+                      className={inputClassName}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="contact-subject" className={labelClassName}>
+                      Subject
+                    </label>
+                    <input
+                      id="contact-subject"
+                      name="subject"
+                      type="text"
+                      value={formData.subject}
+                      onChange={handleChange}
+                      placeholder="Feedback, partnership, or question"
+                      className={inputClassName}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="contact-message" className={labelClassName}>
+                      Message
+                    </label>
+                    <textarea
+                      id="contact-message"
+                      name="message"
+                      rows={5}
+                      value={formData.message}
+                      onChange={handleChange}
+                      placeholder="Tell us what you have in mind..."
+                      className={`${inputClassName} resize-y min-h-[130px]`}
+                    />
+                  </div>
+
+                  <div className="pt-2 flex flex-wrap items-center justify-between gap-4">
+                    <p className="text-xs text-[#6E7685]">
+                      Reporting a bug?{" "}
+                      <a
+                        href="https://github.com/kunalverma2512/CodeLens/issues"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-[#111317] underline underline-offset-2 hover:text-[#F15A29]"
+                      >
+                        Open a GitHub issue
+                      </a>
+                    </p>
+                    <Button type="submit" variant="coral" size="lg">
+                      Prepare Message
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </Plate>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};
+
+export default Contact;

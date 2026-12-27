@@ -1,107 +1,21 @@
-const Spinner = () => {
+const LoaderPrimary = () => {
   return (
     <div
       role="status"
       aria-live="polite"
-      className="min-h-screen flex flex-col items-center justify-center bg-white overflow-hidden"
+      className="min-h-[60vh] w-full flex flex-col items-center justify-center bg-white px-4"
     >
       <span className="sr-only">Loading, please wait...</span>
-      <img src="/logo.svg" alt="CodeLens" className="h-8 w-auto mb-8" />
-      <div className="relative w-32 h-32 animate-rotate">
-        {/* Outer Square */}
-        <div className="absolute inset-0 border-[5px] border-black animate-scale-1" />
-
-        {/* Middle Square */}
-        <div className="absolute inset-4 border-[5px] border-black animate-scale-2" />
-
-        {/* Inner Square */}
-        <div className="absolute inset-8 border-[5px] border-black animate-scale-3" />
-
-        {/* Center Block */}
-        <div className="absolute inset-0 m-auto w-5 h-5 bg-black animate-core" />
+      <div className="relative w-12 h-12 mb-5">
+        <div className="absolute inset-0 rounded-full border-2 border-stone-200" />
+        <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#F15A29] border-r-[#111317] animate-cl-spin" />
+        <div className="absolute inset-0 m-auto w-2.5 h-2.5 rounded-full bg-[#111317] animate-cl-pulse" />
       </div>
-
-      <style>
-        {`
-          @keyframes rotate {
-            from {
-              transform: rotate(0deg);
-            }
-
-            to {
-              transform: rotate(360deg);
-            }
-          }
-
-          @keyframes scaleOne {
-            0%,100% {
-              transform: scale(1);
-              opacity: 1;
-            }
-
-            50% {
-              transform: scale(0.75);
-              opacity: 0.4;
-            }
-          }
-
-          @keyframes scaleTwo {
-            0%,100% {
-              transform: scale(0.9);
-              opacity: 0.8;
-            }
-
-            50% {
-              transform: scale(1.15);
-              opacity: 0.3;
-            }
-          }
-
-          @keyframes scaleThree {
-            0%,100% {
-              transform: scale(1);
-              opacity: 1;
-            }
-
-            50% {
-              transform: scale(0.6);
-              opacity: 0.2;
-            }
-          }
-
-          @keyframes core {
-            0%,100% {
-              transform: scale(1);
-            }
-
-            50% {
-              transform: scale(2);
-            }
-          }
-
-          .animate-rotate {
-            animation: rotate 6s linear infinite;
-          }
-
-          .animate-scale-1 {
-            animation: scaleOne 2s ease-in-out infinite;
-          }
-
-          .animate-scale-2 {
-            animation: scaleTwo 2s ease-in-out infinite;
-          }
-
-          .animate-scale-3 {
-            animation: scaleThree 2s ease-in-out infinite;
-          }
-
-          .animate-core {
-            animation: core 1s ease-in-out infinite;
-          }
-        `}
-      </style>
+      <p className="text-xs font-medium tracking-wide text-[#6E7685]">
+        Loading CodeLens...
+      </p>
     </div>
   );
 };
 
-export default Spinner;
+export default LoaderPrimary;

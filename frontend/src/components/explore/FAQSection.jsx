@@ -1,82 +1,98 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { Plus, ArrowRight } from "lucide-react";
 import { faqs } from "../../data/faqs";
+import { Badge, Button, SectionEyebrow } from "../ui/Primitives";
 
 export default function FAQSection() {
-  const [openIdx, setOpenIdx] = useState(null);
+  const [openIdx, setOpenIdx] = useState(0);
 
   const toggle = (index) => setOpenIdx(openIdx === index ? null : index);
 
   return (
-    <div className="w-full px-6 py-20 md:py-32 min-h-screen flex flex-col justify-center items-center border-b-4 border-black bg-white">
-      <div className="max-w-5xl mx-auto w-full">
-        <h2 className="text-4xl sm:text-6xl lg:text-7xl font-black uppercase tracking-tighter text-black mb-12 sm:mb-20 text-center leading-none">
-          Frequently Asked Questions
-        </h2>
+    <div className="w-full max-w-4xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+        <div>
+          <SectionEyebrow dotColor="#D97706" className="mb-2.5">
+            FAQ
+          </SectionEyebrow>
+          <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#111317] leading-tight">
+            Common{" "}
+            <span className="font-bold text-[#525866]">
+              questions.
+            </span>
+          </h2>
+        </div>
 
-        <div className="space-y-6 sm:space-y-8 w-full">
-          {faqs.map((item, index) => {
-            const isOpen = openIdx === index;
-            const buttonId = `landing-faq-button-${item.id}`;
-            const panelId = `landing-faq-panel-${item.id}`;
+        <Button as={Link} to="/faq" variant="secondary" size="sm">
+          View all FAQs
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Button>
+      </div>
 
-            return (
-              <div
-                key={item.id}
-                className="border-4 border-black shadow-[8px_8px_0_0_rgba(0,0,0,1)] md:shadow-[12px_12px_0_0_rgba(0,0,0,1)] bg-white w-full transition-transform md:hover:-translate-y-1"
+      <div className="space-y-3">
+        {faqs.map((item, index) => {
+          const isOpen = openIdx === index;
+          const buttonId = `landing-faq-button-${item.id}`;
+          const panelId = `landing-faq-panel-${item.id}`;
+
+          return (
+            <div
+              key={item.id}
+              className={`rounded-none border bg-white transition-colors ${
+                isOpen
+                  ? "border-stone-300 plate-shadow"
+                  : "border-stone-200/90 hover:border-stone-300"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => toggle(index)}
+                className="w-full flex items-center justify-between gap-4 px-5 sm:px-6 py-4 sm:py-5 text-left rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] focus-visible:ring-inset"
+                aria-expanded={isOpen}
+                aria-controls={panelId}
+                id={buttonId}
               >
-                <button
-                  type="button"
-                  onClick={() => toggle(index)}
-                  className="w-full flex items-center justify-between gap-4 p-6 sm:p-8 text-left"
-                  aria-expanded={isOpen}
-                  aria-controls={panelId}
-                  id={buttonId}
-                >
-                  <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tighter text-black leading-tight">
-                    Q: {item.q}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                  {item.category && (
+                    <Badge tone="neutral" className="self-start">
+                      {item.category}
+                    </Badge>
+                  )}
+                  <h3 className="font-display text-base sm:text-lg font-semibold text-[#111317] leading-snug">
+                    {item.q}
                   </h3>
+                </div>
 
-                  <span
-                    className="text-2xl font-black shrink-0 transition-transform duration-200"
-                    aria-hidden="true"
-                    style={{
-                      transform: isOpen ? "rotate(45deg)" : "rotate(0deg)",
-                    }}
-                  >
-                    +
-                  </span>
-                </button>
-
-                <div
-                  id={panelId}
-                  role="region"
-                  aria-labelledby={buttonId}
-                  aria-hidden={!isOpen}
-                  className={`grid transition-all duration-300 ease-in-out ${
-                    isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-                  }`}
+                <span
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-none bg-[#F7F5F0] border border-[#E5E0D5] text-[#111317] shrink-0 transition-transform duration-200"
+                  aria-hidden="true"
+                  style={{
+                    transform: isOpen ? "rotate(45deg)" : "rotate(0deg)",
+                  }}
                 >
-                  <div className="overflow-hidden">
-                    <p className="font-bold uppercase tracking-widest text-xs sm:text-sm text-black leading-relaxed px-6 sm:px-8 pb-6 sm:pb-8">
-                      A: {item.a}
-                    </p>
-                  </div>
+                  <Plus className="w-4 h-4" />
+                </span>
+              </button>
+
+              <div
+                id={panelId}
+                role="region"
+                aria-labelledby={buttonId}
+                aria-hidden={!isOpen}
+                className={`grid transition-all duration-300 ease-in-out ${
+                  isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <p className="text-sm sm:text-[15px] text-[#525866] leading-relaxed px-5 sm:px-6 pb-5 sm:pb-6">
+                    {item.a}
+                  </p>
                 </div>
               </div>
-            );
-          })}
-        </div>
-
-        {/* CTA Button */}
-        <div className="mt-12 flex justify-center">
-          <Link
-            to="/faq"
-            className="border-2 border-black px-5 py-2 text-sm sm:text-base font-black uppercase bg-white tracking-widest shadow-[5px_5px_0_0_rgba(0,0,0,1)] text-black transition-all duration-200 hover:bg-black hover:text-white hover:translate-x-1 hover:translate-y-1"
-          >
-            View All FAQs
-          </Link>
-        </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
