@@ -30,7 +30,14 @@ export const deleteConversation = (conversationId) =>
  * Includes a single automatic CSRF-refresh retry on 403 CSRF failures and
  * reports unexpected stream EOF via `onError`.
  */
-export const sendMessage = (conversationId, message, onChunk, onDone, onError) => {
+export const sendMessage = (
+  conversationId,
+  message,
+  onChunk,
+  onDone,
+  onError,
+  onStatus = null
+) => {
   const controller = new AbortController();
   const url = `${SSE_BASE}/ai/apex/conversations/${encodeURIComponent(conversationId)}/message`;
 
@@ -61,6 +68,10 @@ export const sendMessage = (conversationId, message, onChunk, onDone, onError) =
           state.receivedError = true;
           onError(parsed.error);
           return true; // stop processing
+        }
+
+        if (parsed.toolStatus && typeof onStatus === "function") {
+          onStatus(parsed.toolStatus);
         }
 
         if (parsed.content) {

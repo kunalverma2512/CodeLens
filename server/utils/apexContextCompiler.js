@@ -388,6 +388,40 @@ export async function compileUserContext(userId, options = {}) {
       if (recentSolvedProblems.length >= 8) break;
     }
 
+    const candidateFailedKeys = new Set();
+    const candidateFailedNames = [];
+    for (const sub of recentFailedRows || []) {
+      const key = problemKey(sub.problem);
+      if (!key || seenSolvedKeys.has(key) || candidateFailedKeys.has(key)) continue;
+      candidateFailedKeys.add(key);
+      if (typeof sub.problem?.name === "string" && sub.problem.name.trim()) {
+        candidateFailedNames.push(sub.problem.name);
+      }
+    }
+
+    // Check whether any recently failed problem was actually solved earlier than the last 20 ACs
+    if (candidateFailedNames.length > 0) {
+      const previouslySolvedRows = await CodeforcesSubmission.find(
+        {
+          user: cfUserObjId,
+          verdict: "OK",
+          "problem.name": { $in: candidateFailedNames },
+        },
+        {
+          "problem.contestId": 1,
+          "problem.problemsetName": 1,
+          "problem.index": 1,
+          "problem.name": 1,
+          _id: 0,
+        }
+      ).lean();
+
+      for (const solvedSub of previouslySolvedRows || []) {
+        const solvedKey = problemKey(solvedSub.problem);
+        if (solvedKey) seenSolvedKeys.add(solvedKey);
+      }
+    }
+
     const recentFailedProblems = [];
     const seenFailedKeys = new Set();
     for (const sub of recentFailedRows || []) {
