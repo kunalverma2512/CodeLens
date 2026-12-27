@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.2.0](https://github.com/kunalverma2512/CodeLens/compare/v1.1.0...v1.2.0) (2026-12-27)
+
+
+### Features
+
+* **ai:** overhaul Command Center telemetry briefing and add humanizer skill ([7c1d221](https://github.com/kunalverma2512/CodeLens/commit/7c1d2215a1be36fb621d0aca881482d0911594ea))
+* **ai:** overhaul Command Center telemetry briefing and add humanizer skill ([5b011a1](https://github.com/kunalverma2512/CodeLens/commit/5b011a148334a56f7deaedebcf90e019539ef427))
+
+
+### Bug Fixes
+
+* **security:** make csrfProtection cookie check traceable for CodeQL ([1fba2f4](https://github.com/kunalverma2512/CodeLens/commit/1fba2f49d56bff4afe54d4ec647f02b9848deb97))
+
 ## [1.1.0](https://github.com/kunalverma2512/CodeLens/compare/v1.0.0...v1.1.0) (2026-12-27)
 
 
