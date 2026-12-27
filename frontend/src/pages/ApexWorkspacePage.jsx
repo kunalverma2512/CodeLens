@@ -291,7 +291,7 @@ function MessageBubble({ message, isStreaming }) {
 
 // ─── Thinking Indicator ───────────────────────────────────────────────────────
 
-function ThinkingBubble() {
+function ThinkingBubble({ statusText }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
@@ -311,7 +311,7 @@ function ThinkingBubble() {
         </span>
         <div className="inline-flex items-center gap-2.5 rounded-none border border-white/10 bg-[#141821] px-4 py-3">
           <span className="text-xs font-medium text-slate-300">
-            Reading your telemetry
+            {statusText || "Reading your telemetry"}
           </span>
           <span className="flex items-center gap-1" aria-hidden="true">
             {[0, 1, 2].map((i) => (
@@ -495,6 +495,7 @@ export default function ApexWorkspacePage() {
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
+  const [toolStatus, setToolStatus] = useState(null);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState(null);
   const [charCount, setCharCount] = useState(0);
@@ -514,6 +515,7 @@ export default function ApexWorkspacePage() {
     }
     setIsStreaming(false);
     setIsThinking(false);
+    setToolStatus(null);
   }, []);
 
   // Cancel any in-flight SSE stream when leaving the page
@@ -587,6 +589,7 @@ export default function ApexWorkspacePage() {
     setError(null);
     setIsThinking(true);
     setIsStreaming(false);
+    setToolStatus(null);
     isNearBottomRef.current = true;
     setIsNearBottom(true);
 
@@ -605,6 +608,7 @@ export default function ApexWorkspacePage() {
       text,
       (chunk) => {
         setIsThinking(false);
+        setToolStatus(null);
         setIsStreaming(true);
         streamContent += chunk;
         setMessages((prev) => {
@@ -626,6 +630,7 @@ export default function ApexWorkspacePage() {
       ({ title }) => {
         setIsStreaming(false);
         setIsThinking(false);
+        setToolStatus(null);
         cancelStreamRef.current = null;
         if (title && title !== "New Conversation") {
           setConvTitle(title);
@@ -642,9 +647,14 @@ export default function ApexWorkspacePage() {
       (errMsg) => {
         setIsStreaming(false);
         setIsThinking(false);
+        setToolStatus(null);
         cancelStreamRef.current = null;
         setError(errMsg);
         setMessages((prev) => prev.filter((m) => m._streamId !== placeholderId));
+      },
+      (status) => {
+        setIsThinking(true);
+        setToolStatus(status);
       }
     );
 
@@ -1008,7 +1018,9 @@ export default function ApexWorkspacePage() {
                       />
                     ))}
 
-                    <AnimatePresence>{isThinking && <ThinkingBubble />}</AnimatePresence>
+                    <AnimatePresence>
+                      {isThinking && <ThinkingBubble statusText={toolStatus} />}
+                    </AnimatePresence>
 
                     {/* Scroll anchor — zero-height div, never scrollIntoView */}
                     <div className="h-px" />

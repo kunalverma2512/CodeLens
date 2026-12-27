@@ -62,6 +62,17 @@ const apexConversationSchema = new mongoose.Schema(
       default: "",
     },
 
+    // Compact chronological digest of turns that aged past the 20-message Gemini window
+    rollingSummary: {
+      type: String,
+      default: "",
+      maxlength: 3000,
+    },
+    summarizedUpTo: {
+      type: Number,
+      default: 0,
+    },
+
     // User can pin important conversations so they stay at the top of the sidebar
     pinned: {
       type: Boolean,
@@ -117,6 +128,49 @@ export function buildSanitizedGeminiHistory(messages = [], limit = 20) {
   }
 
   return normalized;
+}
+
+/**
+ * Deterministically compacts older turns (beyond `keepRecent`) into a concise,
+ * bounded (<2,200 chars) chronological digest so earlier context is preserved
+ * without adding extra LLM latency or token bloat.
+ */
+export function buildRollingSummaryBlock(messages = [], existingSummary = "", keepRecent = 20) {
+  if (!Array.isArray(messages) || messages.length <= keepRecent) {
+    return {
+      summary: typeof existingSummary === "string" ? existingSummary.trim() : "",
+      summarizedUpTo: 0,
+    };
+  }
+
+  const cutoff = messages.length - keepRecent;
+  const older = messages.slice(0, cutoff);
+  const lines = [];
+
+  for (const msg of older) {
+    const raw = typeof msg?.content === "string" ? msg.content.replace(/\s+/g, " ").trim() : "";
+    if (!raw) continue;
+    const label = msg.role === "assistant" || msg.role === "model" ? "APEX" : "USER";
+    const snippet = raw.length > 140 ? `${raw.slice(0, 137)}...` : raw;
+    lines.push(`- ${label}: ${snippet}`);
+  }
+
+  // Retain the most recent older digests if the history is long
+  const maxChars = 2200;
+  const kept = [];
+  let total = 0;
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i];
+    const nextTotal = total + line.length + (kept.length > 0 ? 1 : 0);
+    if (nextTotal > maxChars) break;
+    kept.unshift(line);
+    total = nextTotal;
+  }
+
+  return {
+    summary: kept.join("\n"),
+    summarizedUpTo: cutoff,
+  };
 }
 
 /**
