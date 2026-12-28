@@ -18,7 +18,11 @@ describe("ContestRepository.addReminder idempotency", () => {
 
     await ContestRepository.addReminder("user1", "codeforces", 42);
 
-    assert.deepEqual(capturedFilter, { user: "user1", platform: "codeforces", contestId: 42 });
+    assert.deepEqual(capturedFilter, {
+      user: "user1",
+      platform: { $eq: "codeforces" },
+      contestId: { $eq: 42 },
+    });
     assert.ok(capturedUpdate.$setOnInsert, "expected $setOnInsert so a repeat call is a no-op, not an overwrite");
     assert.equal(capturedOptions.upsert, true);
   });
