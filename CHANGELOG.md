@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.0](https://github.com/kunalverma2512/CodeLens/compare/v1.3.0...v1.4.0) (2026-12-28)
+
+
+### Features
+
+* **server:** add fail-open Redis, API hygiene, pagination, and Gemini quota guards ([a030542](https://github.com/kunalverma2512/CodeLens/commit/a0305429a323f73931a8ace7e91af7967c7a9f3d))
+* **server:** add fail-open Redis, API hygiene, pagination, and Gemini quota guards ([b2d3c8d](https://github.com/kunalverma2512/CodeLens/commit/b2d3c8da62fc6f1ff6db860ff4576f4e4322265d))
+
+
+### Bug Fixes
+
+* **contests:** sanitize contestId with integer check and $eq for CodeQL ([890b0e2](https://github.com/kunalverma2512/CodeLens/commit/890b0e242fc4288e920229dd4761308a4de68265))
+
 ## [1.3.0](https://github.com/kunalverma2512/CodeLens/compare/v1.2.1...v1.3.0) (2026-12-27)
 
 
