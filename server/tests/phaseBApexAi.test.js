@@ -207,8 +207,8 @@ describe("Phase B — llmClient retry, fallback, thinkingConfig, abort & usage t
         generateContentStream: async (req) => {
           modelsTried.push(req.model);
           if (req.model === "gemini-2.5-flash") {
-            const err = new Error("429 overloaded");
-            err.status = 429;
+            const err = new Error("503 unavailable");
+            err.status = 503;
             throw err;
           }
           return fakeStream();

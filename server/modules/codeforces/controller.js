@@ -63,18 +63,33 @@ class CodeforcesController {
   }
 
   /**
-   * GET /api/codeforces/submissions?count=20
-   * Returns recent submissions.
+   * GET /api/codeforces/submissions?page=1&limit=20&verdict=...&tag=...
+   * Also supports legacy ?count=50 while returning backward-compatible `data` array + `pagination`.
    */
   static async getRecentSubmissions(req, res, next) {
     try {
-      const parsed = Number.parseInt(req.query.count, 10);
-      const count = Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 100) : 20;
-      const submissions = await CodeforcesService.getRecentSubmissions(
+      const rawLimit = req.query.limit ?? req.query.count;
+      const parsedLimit = Number.parseInt(rawLimit, 10);
+      const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 100) : 20;
+      const parsedPage = Number.parseInt(req.query.page, 10);
+      const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+      const verdict = typeof req.query.verdict === "string" && req.query.verdict.trim()
+        ? req.query.verdict.trim()
+        : undefined;
+      const tag = typeof req.query.tag === "string" && req.query.tag.trim()
+        ? req.query.tag.trim()
+        : undefined;
+
+      const { submissions, pagination } = await CodeforcesService.getRecentSubmissionsPaginated(
         req.user._id,
-        count
+        { page, limit, verdict, tag }
       );
-      res.status(200).json(ApiResponse.success("Recent submissions fetched.", submissions));
+      res.status(200).json({
+        success: true,
+        message: "Recent submissions fetched.",
+        data: submissions,
+        pagination,
+      });
     } catch (err) {
       next(err);
     }

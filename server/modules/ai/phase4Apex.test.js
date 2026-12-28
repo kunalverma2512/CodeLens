@@ -18,7 +18,6 @@ import AiService, {
 import { validateConversationId, validateSendMessage } from "./validation.js";
 import {
   apexChatLimiter,
-  aiInsightLimiter,
   apexCreateConvLimiter,
 } from "../../middlewares/rateLimiter.js";
 import aiRouter from "./routes.js";
@@ -367,7 +366,6 @@ describe("Phase 4 — Validation & rate limit routing", () => {
   });
 
   it("mounts apexChatLimiter directly on the message route without a skip function", () => {
-    assert.equal(typeof aiInsightLimiter, "function");
     assert.equal(typeof apexCreateConvLimiter, "function");
     assert.equal(typeof apexChatLimiter, "function");
 

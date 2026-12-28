@@ -31,7 +31,16 @@ class GitHubController {
 
   static async getRepositories(req, res, next) {
     try {
-      const data = await GitHubService.getRepositories(req.user._id);
+      const parsedPage = Number.parseInt(req.query.page, 10);
+      const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+      const parsedLimit = Number.parseInt(req.query.limit, 10);
+      const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 300) : 100;
+      const language = typeof req.query.language === "string" && req.query.language.trim()
+        ? req.query.language.trim()
+        : undefined;
+      const sort = req.query.sort === "stars" || req.query.sort === "updated" ? req.query.sort : undefined;
+
+      const data = await GitHubService.getRepositories(req.user._id, { page, limit, language, sort });
       res.status(200).json(ApiResponse.success("Repositories loaded", data));
     } catch (err) {
       next(err);

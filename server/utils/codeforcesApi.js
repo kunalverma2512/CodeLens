@@ -5,10 +5,14 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const STATUS_TIMEOUT_MS = 35_000;
 
 // Codeforces strictly enforces 1 request per 2 seconds per IP.
+// Two priority lanes ("high" for interactive connect/verify, "normal" for background syncs)
+// share the same pacing gate so interactive requests never get stuck behind large sync batches.
 let minRequestIntervalMs = 2100;
 let retryDelaysMs = [2500, 5000];
 let lastRequestFinishedAt = 0;
-let requestQueue = Promise.resolve();
+let drainingQueue = false;
+const highQueue = [];
+const normalQueue = [];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -39,50 +43,69 @@ const isRetryableError = (err) => {
   );
 };
 
-const enqueueCfCall = (fn) => {
-  const run = async () => {
-    const elapsed = Date.now() - lastRequestFinishedAt;
-    const waitMs = minRequestIntervalMs - elapsed;
-    if (waitMs > 0) {
-      await sleep(waitMs);
+const drainCfQueue = async () => {
+  if (drainingQueue) return;
+  drainingQueue = true;
+  try {
+    while (highQueue.length > 0 || normalQueue.length > 0) {
+      const task = highQueue.length > 0 ? highQueue.shift() : normalQueue.shift();
+      const elapsed = Date.now() - lastRequestFinishedAt;
+      const waitMs = minRequestIntervalMs - elapsed;
+      if (waitMs > 0) {
+        await sleep(waitMs);
+      }
+      try {
+        const result = await task.fn();
+        task.resolve(result);
+      } catch (err) {
+        task.reject(err);
+      } finally {
+        lastRequestFinishedAt = Date.now();
+      }
     }
-    try {
-      return await fn();
-    } finally {
-      lastRequestFinishedAt = Date.now();
+  } finally {
+    drainingQueue = false;
+    if (highQueue.length > 0 || normalQueue.length > 0) {
+      void drainCfQueue();
     }
-  };
-
-  const resultPromise = requestQueue.then(run, run);
-  // Keep queue chain alive even if an individual call rejects
-  requestQueue = resultPromise.then(
-    () => undefined,
-    () => undefined
-  );
-  return resultPromise;
+  }
 };
 
+const enqueueCfCall = (fn, { priority = "normal" } = {}) =>
+  new Promise((resolve, reject) => {
+    const lane = priority === "high" ? highQueue : normalQueue;
+    lane.push({ fn, resolve, reject });
+    void drainCfQueue();
+  });
+
 /**
- * Generic Codeforces API caller with global rate-limit queueing, bounded
- * retries, and normalized error metadata.
+ * Generic Codeforces API caller with priority-queued rate-limit pacing,
+ * bounded retries, and normalized error metadata.
  *
  * @param {string} method  - e.g. "user.info"
  * @param {object} params  - Query params
  * @param {object} [opts]
  * @param {number} [opts.timeout]
+ * @param {"high"|"normal"} [opts.priority]
  */
-const cfRequest = async (method, params = {}, { timeout = DEFAULT_TIMEOUT_MS } = {}) => {
+const cfRequest = async (
+  method,
+  params = {},
+  { timeout = DEFAULT_TIMEOUT_MS, priority = "normal" } = {}
+) => {
   const url = `${CF_BASE_URL}/${method}`;
   const maxAttempts = retryDelaysMs.length + 1;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      const response = await enqueueCfCall(() =>
-        axios.get(url, {
-          params,
-          timeout,
-          headers: { "Accept-Encoding": "gzip, deflate" },
-        })
+      const response = await enqueueCfCall(
+        () =>
+          axios.get(url, {
+            params,
+            timeout,
+            headers: { "Accept-Encoding": "gzip, deflate" },
+          }),
+        { priority }
       );
 
       const data = response?.data;
@@ -121,33 +144,42 @@ export const _setRetryDelaysForTests = (delays) => {
 };
 export const _resetQueueForTests = () => {
   lastRequestFinishedAt = 0;
-  requestQueue = Promise.resolve();
+  highQueue.length = 0;
+  normalQueue.length = 0;
+  drainingQueue = false;
 };
 
 // ── Public API methods ──────────────────────────────────────────────────────
 
 /**
- * Fetch user profile info.
+ * Fetch user profile info (high priority by default for interactive connect/verify).
  * @param {string} handle
+ * @param {object} [opts]
  */
-export const cfGetUserInfo = (handle) =>
-  cfRequest("user.info", { handles: handle });
+export const cfGetUserInfo = (handle, opts = {}) =>
+  cfRequest("user.info", { handles: handle }, { priority: "high", ...opts });
 
 /**
  * Fetch all rating history for a user.
  * @param {string} handle
+ * @param {object} [opts]
  */
-export const cfGetUserRating = (handle) =>
-  cfRequest("user.rating", { handle });
+export const cfGetUserRating = (handle, opts = {}) =>
+  cfRequest("user.rating", { handle }, { priority: "normal", ...opts });
 
 /**
  * Fetch submissions for a user (paginated, longer timeout for large payloads).
  * @param {string} handle
  * @param {number} from   1-based start index
  * @param {number} count  max items per page
+ * @param {object} [opts]
  */
-export const cfGetUserStatus = (handle, from = 1, count = 5000) =>
-  cfRequest("user.status", { handle, from, count }, { timeout: STATUS_TIMEOUT_MS });
+export const cfGetUserStatus = (handle, from = 1, count = 5000, opts = {}) =>
+  cfRequest(
+    "user.status",
+    { handle, from, count },
+    { timeout: STATUS_TIMEOUT_MS, priority: "normal", ...opts }
+  );
 
 /**
  * Fetch user's blog entries.

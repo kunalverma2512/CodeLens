@@ -108,7 +108,7 @@ const sections = [
       "Google Gemini API: To provide AI coaching, your chat inputs and a compiled summary of your coding metrics are processed by Google's Gemini models.",
       "MongoDB Atlas: Your user data, integration data, and chat history are securely hosted on MongoDB's cloud database infrastructure.",
       "Render & Vercel: Our backend application and frontend interfaces are hosted on these platforms, which process web traffic routing.",
-      "Nodemailer & Gmail SMTP: Used exclusively for routing transactional authentication emails to your inbox.",
+      "Brevo Transactional Email API: Used exclusively for routing transactional authentication and contest reminder emails to your inbox.",
     ],
   },
   {

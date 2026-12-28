@@ -51,6 +51,17 @@ export const resetAiClientForTests = () => {
   overrideClient = null;
 };
 
+export const isRateLimitLlmError = (err) => {
+  if (!err) return false;
+  if (err.name === "AbortError") return false;
+  const status = err.status ?? err.statusCode ?? err.response?.status;
+  if (status === 429) return true;
+  const code = String(err.code || "").toUpperCase();
+  if (code === "RESOURCE_EXHAUSTED") return true;
+  const msg = String(err.message || "").toLowerCase();
+  return /resource_exhausted|rate limit|\b429\b/.test(msg);
+};
+
 export const isRetryableLlmError = (err) => {
   if (!err) return false;
   if (err.name === "AbortError") return false;
@@ -177,7 +188,7 @@ export async function generateContentWithRetry({
   config = {},
   operation = "generate",
   signal = null,
-  retryDelaysMs = [500, 1200],
+  retryDelaysMs = [500],
   timeoutMs = getLlmTimeoutMs(),
 }) {
   const candidates = buildModelCandidates();
@@ -219,6 +230,17 @@ export async function generateContentWithRetry({
         } catch (err) {
           lastError = err;
           if (signal?.aborted || !isRetryableLlmError(err)) {
+            throw err;
+          }
+          // Skip retrying the same model on 429 quota errors; jump straight to fallback
+          if (isRateLimitLlmError(err)) {
+            if (mIdx < candidates.length - 1) {
+              logger.warn(
+                { operation, fromModel: model, toModel: candidates[mIdx + 1], err: err.message },
+                "llm_rate_limit_fallback"
+              );
+              break;
+            }
             throw err;
           }
           if (attempt < delays.length) {
@@ -275,6 +297,18 @@ export async function generateContentStreamWithRetry({
       } catch (err) {
         lastError = err;
         if (signal?.aborted || !isRetryableLlmError(err)) {
+          cleanup();
+          throw err;
+        }
+        // Skip retrying the same model on 429 quota errors; jump straight to fallback
+        if (isRateLimitLlmError(err)) {
+          if (mIdx < candidates.length - 1) {
+            logger.warn(
+              { operation, fromModel: model, toModel: candidates[mIdx + 1], err: err.message },
+              "llm_stream_rate_limit_fallback"
+            );
+            break;
+          }
           cleanup();
           throw err;
         }

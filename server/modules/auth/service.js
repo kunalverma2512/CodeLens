@@ -4,7 +4,20 @@ import axios from "axios";
 import jwt from "jsonwebtoken";
 import ApiError from "../../utils/ApiError.js";
 import AuthRepository from "./repository.js";
-import { generateAccessToken, generateRefreshToken } from "../../utils/tokenHelper.js";
+import {
+  generateAccessToken,
+  generateRefreshToken,
+  verifyToken,
+  verifyRefreshToken,
+  hashRefreshToken,
+  verifyRefreshTokenHash,
+} from "../../utils/tokenHelper.js";
+import { SESSION_ROTATION_GRACE_MS } from "../../middlewares/authMiddleware.js";
+import { OBJECT_ID_REGEX } from "../../middlewares/validate.js";
+import Session from "../../models/Session.js";
+
+const MAX_ACTIVE_SESSIONS = 10;
+const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 import { generateOTP } from "../../utils/otpHelper.js";
 import { sendVerificationOTP, sendPasswordResetOTP } from "../../utils/emailService.js";
 import { encryptSecret } from "../../utils/cryptoHelper.js";
@@ -741,6 +754,231 @@ class AuthService {
     });
 
     return redirect.toString();
+  }
+
+  // ── Session & Refresh Management ────────────────────────────────────────────
+
+  /**
+   * Persists a new per-device Session record and caps active sessions per user.
+   */
+  static async persistRefreshToken(userId, refreshToken, { userAgent = "", ip = "" } = {}) {
+    const tokenHash = hashRefreshToken(refreshToken);
+    const now = new Date();
+
+    await Session.create({
+      user: userId,
+      tokenHash,
+      userAgent: String(userAgent || "").slice(0, 200),
+      ip: String(ip || "").slice(0, 64),
+      lastUsedAt: now,
+      expiresAt: new Date(now.getTime() + REFRESH_TTL_MS),
+    });
+
+    const overflow = await Session.find({ user: userId })
+      .sort({ lastUsedAt: -1 })
+      .skip(MAX_ACTIVE_SESSIONS)
+      .select("_id")
+      .lean();
+
+    if (overflow.length > 0) {
+      await Session.deleteMany({ _id: { $in: overflow.map((s) => s._id) } });
+    }
+  }
+
+  static async listSessions(userId, currentRefreshToken = null) {
+    const currentHash = currentRefreshToken ? hashRefreshToken(currentRefreshToken) : null;
+    const sessions = await Session.find({ user: userId })
+      .sort({ lastUsedAt: -1 })
+      .select("_id userAgent ip lastUsedAt createdAt expiresAt tokenHash")
+      .lean();
+
+    return sessions.map((s) => ({
+      id: s._id,
+      userAgent: s.userAgent || "Unknown device",
+      ip: s.ip || "",
+      lastUsedAt: s.lastUsedAt,
+      createdAt: s.createdAt,
+      expiresAt: s.expiresAt,
+      isCurrent: Boolean(currentHash && s.tokenHash === currentHash),
+    }));
+  }
+
+  static async revokeAllSessions(userId) {
+    await Promise.all([
+      Session.deleteMany({ user: userId }),
+      User.findByIdAndUpdate(userId, {
+        $unset: { "security.refreshTokenHash": "" },
+        $inc: { "security.tokenVersion": 1 },
+      }),
+    ]);
+  }
+
+  static async revokeSession(userId, sessionId) {
+    if (typeof sessionId !== "string" || !OBJECT_ID_REGEX.test(sessionId)) {
+      throw new ApiError(400, "Invalid session ID format.", "INVALID_ID");
+    }
+
+    const deleted = await Session.findOneAndDelete({
+      _id: { $eq: String(sessionId) },
+      user: userId,
+    });
+
+    if (!deleted) {
+      throw new ApiError(404, "Session not found.", "SESSION_NOT_FOUND");
+    }
+
+    return { revoked: true };
+  }
+
+  /**
+   * Resolves the authenticated user ID from a list of `{ token, verifier }` candidates
+   * strictly rejecting expired tokens and mismatched `tokenVersion`.
+   */
+  static async resolveActiveUserIdFromTokens(candidates = []) {
+    for (const { token, verifier } of candidates) {
+      if (!token) continue;
+      try {
+        const decoded = verifier(token);
+        const userId = decoded?.userId || decoded?.id || decoded?._id;
+        if (!userId) continue;
+
+        const user = await User.findById(userId).select("security.tokenVersion").lean();
+        if (!user) continue;
+        const currentVersion = user.security?.tokenVersion ?? 0;
+        if ((decoded.tv ?? 0) !== currentVersion) continue;
+
+        return String(userId);
+      } catch {
+        // Try next candidate
+      }
+    }
+    return null;
+  }
+
+  static async logout({ refreshCookie = null, accessTokens = [], authenticatedUserId = null } = {}) {
+    if (refreshCookie) {
+      try {
+        const decoded = verifyRefreshToken(refreshCookie, { ignoreExpiration: true });
+        const userId = decoded?.userId || decoded?.id || decoded?._id;
+        const tokenHash = hashRefreshToken(refreshCookie);
+        if (userId && tokenHash) {
+          await Session.deleteOne({ user: userId, tokenHash });
+          await User.updateOne(
+            { _id: userId, "security.refreshTokenHash": tokenHash },
+            { $unset: { "security.refreshTokenHash": "" } }
+          );
+        }
+      } catch {
+        // Invalid/tampered refresh cookie — clear cookies cleanly without touching DB
+      }
+      return;
+    }
+
+    const verifiedUserId =
+      authenticatedUserId ||
+      (await AuthService.resolveActiveUserIdFromTokens(
+        accessTokens.filter(Boolean).map((token) => ({ token, verifier: verifyToken }))
+      ));
+
+    if (verifiedUserId) {
+      await AuthService.revokeAllSessions(verifiedUserId);
+    }
+  }
+
+  /**
+   * Validates the refresh token against the multi-device Session store (with legacy fallback
+   * and a 15-second multi-tab rotation grace window), then rotates both tokens.
+   */
+  static async refreshSession(refreshToken, meta = {}) {
+    if (!refreshToken) {
+      throw new ApiError(401, "No refresh token. Please log in again.", "TOKEN_MISSING");
+    }
+
+    const decoded = verifyRefreshToken(refreshToken);
+    const userId = decoded.userId || decoded.id || decoded._id;
+
+    const user = await User.findById(userId).select("+security.refreshTokenHash").lean();
+    if (!user) {
+      throw new ApiError(401, "User not found.", "SESSION_INVALID");
+    }
+
+    const currentVersion = user.security?.tokenVersion ?? 0;
+    if ((decoded.tv ?? 0) !== currentVersion) {
+      throw new ApiError(401, "Session has been revoked. Please log in again.", "SESSION_REVOKED");
+    }
+
+    const incomingHash = hashRefreshToken(refreshToken);
+    const activeSession = incomingHash
+      ? await Session.findOne({ user: userId, tokenHash: incomingHash }).lean()
+      : null;
+
+    let legacyFallbackMatched = false;
+
+    if (!activeSession) {
+      const previousSession = incomingHash
+        ? await Session.findOne({ user: userId, previousTokenHash: incomingHash }).lean()
+        : null;
+
+      if (previousSession) {
+        const rotatedAtMs = previousSession.rotatedAt
+          ? new Date(previousSession.rotatedAt).getTime()
+          : 0;
+        if (Date.now() - rotatedAtMs <= SESSION_ROTATION_GRACE_MS) {
+          throw new ApiError(
+            401,
+            "Session rotated in another tab. Please retry.",
+            "SESSION_ROTATED_RETRY"
+          );
+        }
+        await AuthService.revokeAllSessions(userId);
+        throw new ApiError(401, "Invalid session. Please log in again.", "SESSION_REVOKED");
+      }
+
+      const storedHash = user.security?.refreshTokenHash;
+      if (!storedHash) {
+        throw new ApiError(401, "Session has been revoked. Please log in again.", "SESSION_REVOKED");
+      }
+
+      if (!verifyRefreshTokenHash(refreshToken, storedHash)) {
+        await AuthService.revokeAllSessions(userId);
+        throw new ApiError(401, "Invalid session. Please log in again.", "SESSION_REVOKED");
+      }
+      legacyFallbackMatched = true;
+    }
+
+    const tokenPayload = {
+      userId: user._id,
+      email: user.email,
+      role: user.role,
+      tv: currentVersion,
+    };
+    const newAccessToken = generateAccessToken(tokenPayload);
+    const newRefreshToken = generateRefreshToken(tokenPayload);
+    const newHash = hashRefreshToken(newRefreshToken);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + REFRESH_TTL_MS);
+
+    if (activeSession) {
+      await Session.updateOne(
+        { _id: activeSession._id },
+        {
+          $set: {
+            tokenHash: newHash,
+            previousTokenHash: incomingHash,
+            rotatedAt: now,
+            lastUsedAt: now,
+            expiresAt,
+          },
+        }
+      );
+    } else if (legacyFallbackMatched) {
+      await AuthService.persistRefreshToken(user._id, newRefreshToken, meta);
+      await User.findByIdAndUpdate(user._id, {
+        $unset: { "security.refreshTokenHash": "" },
+      });
+    }
+
+    return { accessToken: newAccessToken, refreshToken: newRefreshToken };
   }
 }
 

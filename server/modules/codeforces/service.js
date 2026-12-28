@@ -631,7 +631,7 @@ class CodeforcesService {
   }
 
   /**
-   * Get recent submissions.
+   * Get recent submissions (legacy array helper).
    */
   static async getRecentSubmissions(userId, count = 20) {
     const profile = await CodeforcesRepository.findProfileByUserId(userId);
@@ -639,6 +639,47 @@ class CodeforcesService {
       return [];
     }
     return CodeforcesRepository.getRecentSubmissions(userId, count);
+  }
+
+  /**
+   * Get paginated submissions with optional verdict/tag filters.
+   */
+  static async getRecentSubmissionsPaginated(
+    userId,
+    { page = 1, limit = 20, verdict, tag } = {}
+  ) {
+    const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
+    const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 100) : 20;
+    const skip = (safePage - 1) * safeLimit;
+
+    const profile = await CodeforcesRepository.findProfileByUserId(userId);
+    if (!profile || !profile.isVerified) {
+      return {
+        submissions: [],
+        pagination: { page: safePage, limit: safeLimit, total: 0, totalPages: 0, hasMore: false },
+      };
+    }
+
+    const filter = {};
+    if (verdict) filter.verdict = { $eq: String(verdict) };
+    if (tag) filter["problem.tags"] = { $eq: String(tag) };
+
+    const [submissions, total] = await Promise.all([
+      CodeforcesRepository.getSubmissions(userId, { limit: safeLimit, skip, verdict, tag }),
+      CodeforcesRepository.countSubmissions(userId, filter),
+    ]);
+    const totalPages = total > 0 ? Math.ceil(total / safeLimit) : 0;
+
+    return {
+      submissions,
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages,
+        hasMore: skip + submissions.length < total,
+      },
+    };
   }
 
   /**

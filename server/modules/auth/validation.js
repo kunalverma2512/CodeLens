@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validateBody, validateQuery } from "../../middlewares/validate.js";
 
 const emailField = z
   .string()
@@ -47,47 +48,5 @@ export const githubCallbackSchema = z.object({
   state: z.string().min(1, "GitHub state is required")
 });
 
-export const validate = (schema) => {
-  return (req, res, next) => {
-    const result = schema.safeParse(req.body);
-    
-    if (!result.success) {
-      const errors = result.error.issues.map(err => ({
-        field: err.path.join("."),
-        message: err.message
-      }));
-      
-      return res.status(400).json({
-        success: false,
-        message: "Validation failed",
-        errors
-      });
-    }
-    
-    req.body = result.data;
-    req.validatedData = result.data;
-    next();
-  };
-};
-
-export const validateQuery = (schema) => {
-  return (req, res, next) => {
-    const result = schema.safeParse(req.query);
-
-    if (!result.success) {
-      const errors = result.error.issues.map(err => ({
-        field: err.path.join("."),
-        message: err.message
-      }));
-
-      return res.status(400).json({
-        success: false,
-        message: "Validation failed",
-        errors
-      });
-    }
-
-    req.validatedQuery = result.data;
-    next();
-  };
-};
+export const validate = (schema) => validateBody(schema);
+export { validateQuery };
