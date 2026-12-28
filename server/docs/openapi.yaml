@@ -1,0 +1,413 @@
+openapi: 3.0.3
+info:
+  title: CodeLens API
+  version: 1.3.0
+  description: Backend REST and SSE API for CodeLens (Auth, User & Goals, Codeforces, GitHub, Contests, APEX AI).
+servers:
+  - url: http://localhost:8000
+    description: Local development server
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: accessToken
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: x-csrf-token
+    cronSecret:
+      type: apiKey
+      in: header
+      name: x-cron-secret
+  schemas:
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 20 }
+        total: { type: integer, example: 120 }
+        totalPages: { type: integer, example: 6 }
+        hasMore: { type: boolean, example: true }
+    ErrorResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        code: { type: string, example: VALIDATION_ERROR }
+        message: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+    Goal:
+      type: object
+      properties:
+        _id: { type: string }
+        title: { type: string }
+        type: { type: string, enum: [cp, dev, general] }
+        target: { type: number }
+        progress: { type: number }
+        deadline: { type: string, format: date-time, nullable: true }
+security:
+  - cookieAuth: []
+paths:
+  /api/health:
+    get:
+      summary: Liveness check
+      security: []
+      responses:
+        "200": { description: Server process is alive }
+  /api/ready:
+    get:
+      summary: Readiness check (MongoDB connection)
+      security: []
+      responses:
+        "200": { description: Ready }
+        "503": { description: Database unavailable }
+  /api/internal/jobs/contest-reminders:
+    post:
+      summary: Dispatch upcoming Codeforces contest reminder emails via Brevo
+      security:
+        - cronSecret: []
+      responses:
+        "200": { description: Dispatch completed or skipped-locked }
+        "401": { description: Invalid x-cron-secret header }
+        "503": { description: CRON_SECRET not configured }
+  /api/auth/csrf-token:
+    get:
+      summary: Issue double-submit CSRF cookie and token
+      security: []
+      responses:
+        "200": { description: CSRF token issued }
+  /api/auth/register:
+    post:
+      summary: Register a local account and send signup OTP via Brevo
+      security: []
+      responses:
+        "201": { description: Account created; OTP sent }
+        "400": { description: Validation error, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: Email already registered }
+  /api/auth/verify-otp:
+    post:
+      summary: Verify signup OTP and start a session
+      security: []
+      responses:
+        "200": { description: Verified and authenticated }
+  /api/auth/login:
+    post:
+      summary: Sign in with email and password
+      security: []
+      responses:
+        "200": { description: Authenticated }
+  /api/auth/forgot-password:
+    post:
+      summary: Request password reset OTP (uniform response)
+      security: []
+      responses:
+        "200": { description: Accepted }
+  /api/auth/reset-password:
+    post:
+      summary: Reset password with OTP and revoke sessions
+      security: []
+      responses:
+        "200": { description: Password reset }
+  /api/auth/resend-otp:
+    post:
+      summary: Resend signup or reset OTP (uniform response)
+      security: []
+      responses:
+        "200": { description: Accepted }
+  /api/auth/me:
+    get:
+      summary: Fetch current authenticated user
+      responses:
+        "200": { description: Current user }
+  /api/auth/sessions:
+    get:
+      summary: List active device sessions
+      responses:
+        "200": { description: Active sessions list }
+    delete:
+      summary: Revoke all sessions across devices
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: All sessions revoked }
+  /api/auth/sessions/{sessionId}:
+    delete:
+      summary: Revoke a single device session
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Session revoked }
+        "404": { description: Session not found }
+  /api/auth/logout:
+    post:
+      summary: Sign out current device session
+      security: [{ csrfHeader: [] }]
+      responses:
+        "200": { description: Logged out }
+  /api/auth/refresh:
+    post:
+      summary: Rotate access and refresh tokens (15s multi-tab grace window)
+      security: [{ csrfHeader: [] }]
+      responses:
+        "200": { description: Tokens rotated }
+        "401": { description: Expired, revoked, or SESSION_ROTATED_RETRY }
+  /api/auth/github/start:
+    get:
+      summary: Start GitHub OAuth sign-in flow
+      security: []
+      responses:
+        "302": { description: Redirect to GitHub OAuth }
+  /api/auth/github/connect-init:
+    get:
+      summary: Return GitHub OAuth connect URL for an authenticated user
+      responses:
+        "200": { description: Authorization URL returned }
+  /api/auth/github/callback:
+    get:
+      summary: Handle GitHub OAuth callback
+      security: []
+      responses:
+        "302": { description: Redirect to frontend }
+  /api/user/profile:
+    get:
+      summary: Get user profile
+      responses:
+        "200": { description: Profile returned }
+    patch:
+      summary: Update user profile fields
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Profile updated }
+    delete:
+      summary: Delete account and associated data
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Account deleted }
+  /api/user/goals:
+    get:
+      summary: List user goals
+      responses:
+        "200": { description: Goals array }
+    post:
+      summary: Create a goal (max 20 per user)
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "201": { description: Goal created }
+  /api/user/goals/{goalId}:
+    patch:
+      summary: Update a goal
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      parameters:
+        - name: goalId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Goal updated }
+    delete:
+      summary: Delete a goal
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      parameters:
+        - name: goalId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Goal deleted }
+  /api/codeforces/connect:
+    post:
+      summary: Initiate Codeforces handle verification
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Verification code issued }
+  /api/codeforces/verify:
+    post:
+      summary: Verify Codeforces handle ownership and trigger sync
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Verified and linked }
+  /api/codeforces/profile:
+    get:
+      summary: Get stored Codeforces profile
+      responses:
+        "200": { description: Profile returned }
+  /api/codeforces/rating-history:
+    get:
+      summary: Get Codeforces contest rating history
+      responses:
+        "200": { description: Rating history returned }
+  /api/codeforces/submissions:
+    get:
+      summary: Get paginated Codeforces submissions
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: count, in: query, description: Legacy alias for limit, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: verdict, in: query, schema: { type: string } }
+        - { name: tag, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Submissions list with pagination metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  message: { type: string }
+                  data: { type: array, items: { type: object } }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+  /api/codeforces/refresh:
+    post:
+      summary: Trigger manual incremental Codeforces sync
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Sync started }
+  /api/codeforces/disconnect:
+    delete:
+      summary: Disconnect Codeforces and delete synced data
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Disconnected }
+  /api/codeforces/dashboard:
+    get:
+      summary: Lightweight Codeforces dashboard summary
+      responses:
+        "200": { description: Summary returned }
+  /api/codeforces/analytics:
+    get:
+      summary: Tag decay, consistency classification, and contest-vs-practice split
+      responses:
+        "200": { description: Analytics returned }
+  /api/github/dashboard:
+    get:
+      summary: Get hydrated GitHub dashboard (cached 6h)
+      responses:
+        "200": { description: Dashboard returned }
+  /api/github/sync:
+    post:
+      summary: Force GitHub API sync (1 request / 15m)
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Synced }
+        "409": { description: Sync already in progress }
+  /api/github/profile:
+    get:
+      summary: Get GitHub profile and organizations
+      responses:
+        "200": { description: Profile returned }
+  /api/github/repos:
+    get:
+      summary: Get paginated GitHub repositories
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 300, default: 100 } }
+        - { name: language, in: query, schema: { type: string } }
+        - { name: sort, in: query, schema: { type: string, enum: [stars, updated] } }
+      responses:
+        "200": { description: Paginated repositories and aggregate totals }
+  /api/github/contributions:
+    get:
+      summary: Get GitHub contribution calendar
+      responses:
+        "200": { description: Contributions returned }
+  /api/github/activity:
+    get:
+      summary: Get recent GitHub activity events
+      responses:
+        "200": { description: Events returned }
+  /api/github/disconnect:
+    delete:
+      summary: Disconnect GitHub from a local account
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Disconnected }
+  /api/contests/upcoming:
+    get:
+      summary: List upcoming/live Codeforces contests (Redis cached 5m)
+      responses:
+        "200": { description: Contests returned }
+  /api/contests/reminders:
+    get:
+      summary: List active contest reminder IDs
+      responses:
+        "200": { description: Reminder IDs returned }
+    post:
+      summary: Add a contest reminder
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Reminder saved }
+  /api/contests/reminders/active:
+    get:
+      summary: Get active reminders with contest details
+      responses:
+        "200": { description: Active reminders returned }
+  /api/contests/reminders/{contestId}:
+    delete:
+      summary: Remove a contest reminder
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Reminder removed }
+  /api/contests/reminders/{contestId}/notify:
+    patch:
+      summary: Mark contest reminder as notified in-app
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Marked notified }
+  /api/ai/dashboard-summary:
+    get:
+      summary: Get cached Command Center telemetry report (returns unlinked with 0 AI calls if no platforms connected)
+      responses:
+        "200": { description: Report or status returned }
+  /api/ai/dashboard-summary/refresh:
+    post:
+      summary: Force refresh Command Center telemetry report (5 req/hr)
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Refreshed report }
+  /api/ai/apex/conversations:
+    get:
+      summary: List paginated APEX conversations
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200": { description: Paginated conversations list }
+    post:
+      summary: Create a new APEX conversation with compiled telemetry snapshot
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "201": { description: Conversation created }
+  /api/ai/apex/conversations/{id}:
+    get:
+      summary: Load conversation message history
+      responses:
+        "200": { description: Conversation returned }
+        "404": { description: Not found }
+    delete:
+      summary: Soft-delete conversation (30-day TTL purge)
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Deleted }
+  /api/ai/apex/conversations/{id}/pin:
+    patch:
+      summary: Pin or unpin conversation
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Pin state updated }
+  /api/ai/apex/conversations/{id}/message:
+    post:
+      summary: Stream APEX assistant reply via SSE (20 req/hr)
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: SSE stream emitting content, toolStatus, done, or error events }
+        "409": { description: CONVERSATION_BUSY }

@@ -1,24 +1,9 @@
 import AiService from "./service.js";
 import ApiError from "../../utils/ApiError.js";
 import ApiResponse from "../../utils/ApiResponse.js";
+import logger from "../../utils/logger.js";
 
 class AiController {
-  /**
-   * GET /api/ai/insight/stream
-   * Streams a personalized AI growth insight using SSE.
-   */
-  static async streamInsight(req, res, next) {
-    try {
-      await AiService.streamInsight(req.user._id, req, res);
-    } catch (err) {
-      if (res.headersSent) {
-        console.error("[AI Controller] Error after headers sent:", err.message);
-        return;
-      }
-      next(err);
-    }
-  }
-
   /**
    * GET /api/ai/dashboard-summary
    * Fetches the cached dashboard summary (24h TTL, invalidated on sync) or generates a new one.
@@ -65,13 +50,23 @@ class AiController {
   }
 
   /**
-   * GET /api/ai/apex/conversations
-   * Returns all conversations for the authenticated user (sidebar data).
+   * GET /api/ai/apex/conversations?page=1&limit=50
+   * Returns paginated conversations for the authenticated user (sidebar data).
    */
   static async listConversations(req, res, next) {
     try {
-      const conversations = await AiService.listConversations(req.user._id);
-      res.json(ApiResponse.success("Conversations retrieved successfully.", { conversations }));
+      const parsedPage = Number.parseInt(req.query.page, 10);
+      const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+      const parsedLimit = Number.parseInt(req.query.limit, 10);
+      const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 100) : 50;
+
+      const { conversations, pagination } = await AiService.listConversationsPaginated(
+        req.user._id,
+        { page, limit }
+      );
+      res.json(
+        ApiResponse.success("Conversations retrieved successfully.", { conversations, pagination })
+      );
     } catch (err) {
       next(err);
     }
@@ -107,10 +102,43 @@ class AiController {
         return next(new ApiError(400, "Message is too long. Please keep it under 4000 characters."));
       }
 
-      await AiService.sendMessage(req.params.id, req.user._id, message.trim(), req, res);
+      const abortController = new AbortController();
+      const onClose = () => {
+        abortController.abort(new Error("Client disconnected"));
+      };
+      if (typeof req.on === "function") req.on("close", onClose);
+      if (typeof res.on === "function") res.on("close", onClose);
+
+      let headersFlushed = false;
+      try {
+        await AiService.streamMessage({
+          conversationId: req.params.id,
+          userId: req.user._id,
+          userMessage: message.trim(),
+          signal: abortController.signal,
+          onStart: () => {
+            res.setHeader("Content-Type", "text/event-stream");
+            res.setHeader("Cache-Control", "no-cache");
+            res.setHeader("Connection", "keep-alive");
+            res.setHeader("X-Accel-Buffering", "no");
+            res.flushHeaders();
+            headersFlushed = true;
+          },
+          onEvent: (payload) => {
+            if (!abortController.signal.aborted && !res.writableEnded) {
+              res.write(`data: ${JSON.stringify(payload)}\n\n`);
+            }
+          },
+        });
+      } finally {
+        if (headersFlushed && !res.writableEnded) {
+          res.end();
+        }
+      }
     } catch (err) {
       if (res.headersSent) {
-        console.error("[APEX Controller] Error after SSE headers sent:", err.message);
+        logger.error({ err, conversationId: req.params?.id }, "APEX error after SSE headers sent");
+        if (!res.writableEnded) res.end();
         return;
       }
       next(err);

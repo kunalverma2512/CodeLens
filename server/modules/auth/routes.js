@@ -13,42 +13,14 @@ import {
 import AuthController from "./controller.js";
 import authMiddleware from "../../middlewares/authMiddleware.js";
 import { csrfProtection, generateCsrfToken } from "../../middlewares/csrfProtection.js";
-import rateLimit from "express-rate-limit";
+import {
+  authRateLimit,
+  githubConnectRateLimit,
+  refreshRateLimit,
+  githubOAuthRateLimit,
+} from "../../middlewares/rateLimiter.js";
 
 const router = Router();
-
-// Rate limiters
-const authRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 min
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, message: "Too many attempts. Please try again in 15 minutes." }
-});
-
-const githubConnectRateLimit = rateLimit({
-  windowMs: 60 * 1000,
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, message: "Too many GitHub connect attempts. Please try again shortly." }
-});
-
-const refreshRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, message: "Too many token refresh attempts. Please try again later." }
-});
-
-const githubOAuthRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, message: "Too many GitHub OAuth attempts. Please try again later." }
-});
 
 // ── Email Auth Routes ─────────────────────────────────────────────────────────
 router.post("/register",         authRateLimit, validate(registerSchema),       AuthController.register);

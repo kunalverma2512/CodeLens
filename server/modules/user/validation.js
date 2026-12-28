@@ -1,6 +1,5 @@
 import { z } from "zod";
-
-const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+import { validateBody, validateObjectIdParam } from "../../middlewares/validate.js";
 
 const httpsUrlOrEmpty = z
   .string()
@@ -73,37 +72,9 @@ const updateGoalSchema = z
     message: "Provide at least one goal field to update",
   });
 
-const validateGoalIdParam = (req, res, next) => {
-  const goalId = req.params?.goalId;
-  if (typeof goalId !== "string" || !OBJECT_ID_REGEX.test(goalId)) {
-    return res.status(400).json({
-      success: false,
-      code: "INVALID_ID",
-      message: "Invalid goal ID format.",
-    });
-  }
-  return next();
-};
+const validateGoalIdParam = validateObjectIdParam("goalId", "goal ID");
 
-const validate = (schema) => {
-  return (req, res, next) => {
-    const result = schema.safeParse(req.body);
-    if (!result.success) {
-      const errors = result.error.issues.map((err) => ({
-        field: err.path.join("."),
-        message: err.message,
-      }));
-      return res.status(400).json({
-        success: false,
-        code: "VALIDATION_ERROR",
-        message: "Validation failed",
-        errors,
-      });
-    }
-    req.body = result.data;
-    return next();
-  };
-};
+const validate = (schema) => validateBody(schema);
 
 export {
   updateProfileSchema,

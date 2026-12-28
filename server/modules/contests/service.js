@@ -1,6 +1,10 @@
 import ApiError from "../../utils/ApiError.js";
 import ContestRepository from "./repository.js";
 import { cfGetContestList } from "../../utils/codeforcesApi.js";
+import { cacheGetJson, cacheSetJson, cacheDelete } from "../../config/redis.js";
+
+const UPCOMING_CONTESTS_CACHE_KEY = "contests:upcoming:codeforces";
+const UPCOMING_CONTESTS_CACHE_TTL_SEC = 300;
 
 // NOTE: any value returned here must have a corresponding entry in
 // frontend/src/components/contests/UpcomingContestsList.jsx's DIVISIONS array.
@@ -79,6 +83,7 @@ class ContestService {
     const docs = [...activeOrTesting, ...finishedById.values()].map(normalizeContest);
 
     await ContestRepository.bulkUpsertContests(docs);
+    await cacheDelete(UPCOMING_CONTESTS_CACHE_KEY);
 
     // Reconcile contests cancelled/deleted by Codeforces (removed from full contest.list)
     if (contests.length > 0 && existingNonFinishedIds.size > 0) {
@@ -95,9 +100,15 @@ class ContestService {
   }
 
   static async getUpcomingContests() {
-    const contests = await ContestRepository.getUpcomingContests("codeforces");
+    let contests = await cacheGetJson(UPCOMING_CONTESTS_CACHE_KEY);
+    if (!Array.isArray(contests)) {
+      contests = await ContestRepository.getUpcomingContests("codeforces");
+      if (Array.isArray(contests)) {
+        await cacheSetJson(UPCOMING_CONTESTS_CACHE_KEY, contests, UPCOMING_CONTESTS_CACHE_TTL_SEC);
+      }
+    }
     const nowSec = Math.floor(Date.now() / 1000);
-    return contests
+    return (contests || [])
       .filter((c) => {
         if (Number.isFinite(c.startTimeSeconds) && Number.isFinite(c.durationSeconds)) {
           return c.startTimeSeconds + c.durationSeconds > nowSec;

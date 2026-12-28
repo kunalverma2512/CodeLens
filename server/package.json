@@ -25,10 +25,12 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.5.2",
     "helmet": "^9.0.0",
+    "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.3.3",
     "node-cron": "^3.0.3",
     "pino": "^10.4.0",
+    "rate-limit-redis": "^6.0.2",
     "zod": "^4.3.6"
   },
   "devDependencies": {

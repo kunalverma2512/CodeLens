@@ -1,13 +1,15 @@
 import axios from "axios";
-import User from "../../models/User.js";
-import GithubData from "../../models/GithubData.js";
+import crypto from "node:crypto";
+import GithubRepository from "./repository.js";
 import ApiError from "../../utils/ApiError.js";
 import logger from "../../utils/logger.js";
 import { decryptSecret } from "../../utils/cryptoHelper.js";
+import { acquireRedisLock, releaseRedisLock } from "../../config/redis.js";
 
 const GH_API = "https://api.github.com";
 const GH_TIMEOUT_MS = 10_000;
 const GITHUB_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const GITHUB_SYNC_LOCK_TTL_MS = 90_000;
 const MAX_REPO_PAGES = 3; // Up to 300 repos
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -165,9 +167,7 @@ async function ghSearch(query, token, perPage = 100, { onFailure = null } = {}) 
 
 class GitHubService {
   static async #getToken(userId) {
-    const user = await User.findById(userId)
-      .select("oauth.github.accessToken oauth.github.username oauth.github.id handles.github authProvider")
-      .lean();
+    const user = await GithubRepository.findUserGithubAuth(userId);
     if (!user?.oauth?.github?.id && !user?.oauth?.github?.accessToken) {
       throw new ApiError(
         400,
@@ -375,13 +375,11 @@ class GitHubService {
     const encodedUser = encodeURIComponent(liveUsername);
 
     if (storedUsername && storedUsername !== liveUsername) {
-      User.findByIdAndUpdate(userId, {
-        $set: {
-          "oauth.github.username": liveUsername,
-          "oauth.github.profileUrl": rawProfile.html_url || `https://github.com/${liveUsername}`,
-          "handles.github": liveUsername,
-        }
-      }).catch((err) => logger.warn({ err, userId: String(userId) }, "Failed to update renamed GitHub handle"));
+      GithubRepository.updateGithubHandle(
+        userId,
+        liveUsername,
+        rawProfile.html_url || `https://github.com/${liveUsername}`
+      ).catch((err) => logger.warn({ err, userId: String(userId) }, "Failed to update renamed GitHub handle"));
     }
 
     logger.info({ userId: String(userId) }, "Fetching fresh GitHub dashboard data");
@@ -579,44 +577,59 @@ class GitHubService {
       return await inFlightSyncs.get(key);
     }
 
-    const syncPromise = (async () => {
-      const freshData = await this.#fetchDashboardData(userId, token, username);
+    const lockKey = `lock:gh:sync:${key}`;
+    const lockOwner = crypto.randomUUID();
 
-      // Re-verify GitHub is still connected before persisting (prevents resurrecting orphan docs after disconnect)
-      const stillLinked = await User.findById(userId).select("oauth.github.id").lean();
-      if (!stillLinked?.oauth?.github?.id) {
+    const syncPromise = (async () => {
+      const lockAcquired = await acquireRedisLock(lockKey, lockOwner, GITHUB_SYNC_LOCK_TTL_MS);
+      if (lockAcquired === false) {
+        const hasValidExisting = Boolean(existingCache?.data?.profile?.login);
+        if (hasValidExisting) {
+          return {
+            ...hydrateGithubDashboard(existingCache.data),
+            lastSyncedAt: existingCache.lastSyncedAt,
+            isStale: false,
+          };
+        }
         throw new ApiError(
-          400,
-          "GitHub account not connected. Please connect from Account Center.",
-          "GITHUB_NOT_CONNECTED"
+          409,
+          "GitHub sync is already in progress. Please wait a moment.",
+          "GITHUB_SYNC_IN_PROGRESS"
         );
       }
 
-      const previousData = existingCache?.data
-        ? hydrateGithubDashboard(existingCache.data)
-        : hydrateGithubDashboard((await GithubData.findOne({ userId }).lean())?.data || null);
-      const { mergedData, isStale } = this.#mergeWithPreviousCache(freshData, previousData);
-      const compactData = compactGithubForStorage(mergedData);
+      try {
+        const freshData = await this.#fetchDashboardData(userId, token, username);
 
-      const now = new Date();
-      const githubData = await GithubData.findOneAndUpdate(
-        { userId },
-        { $set: { userId, data: compactData, lastSyncedAt: now } },
-        { upsert: true, new: true }
-      );
-      await User.findByIdAndUpdate(userId, {
-        $set: {
-          "dashboardSummary.content": null,
-          "dashboardSummary.structured": null,
-          "dashboardSummary.dataSignature": null,
-          "dashboardSummary.lastGeneratedAt": null,
+        // Re-verify GitHub is still connected before persisting (prevents resurrecting orphan docs after disconnect)
+        const stillLinked = await GithubRepository.isGithubStillLinked(userId);
+        if (!stillLinked) {
+          throw new ApiError(
+            400,
+            "GitHub account not connected. Please connect from Account Center.",
+            "GITHUB_NOT_CONNECTED"
+          );
         }
-      });
-      return {
-        ...hydrateGithubDashboard(compactData),
-        lastSyncedAt: githubData?.lastSyncedAt || now,
-        isStale,
-      };
+
+        const previousData = existingCache?.data
+          ? hydrateGithubDashboard(existingCache.data)
+          : hydrateGithubDashboard((await GithubRepository.findGithubData(userId))?.data || null);
+        const { mergedData, isStale } = this.#mergeWithPreviousCache(freshData, previousData);
+        const compactData = compactGithubForStorage(mergedData);
+
+        const now = new Date();
+        const githubData = await GithubRepository.upsertGithubData(userId, compactData, now);
+        await GithubRepository.clearDashboardSummary(userId);
+        return {
+          ...hydrateGithubDashboard(compactData),
+          lastSyncedAt: githubData?.lastSyncedAt || now,
+          isStale,
+        };
+      } finally {
+        if (lockAcquired === true) {
+          await releaseRedisLock(lockKey, lockOwner);
+        }
+      }
     })();
 
     inFlightSyncs.set(key, syncPromise);
@@ -632,7 +645,7 @@ class GitHubService {
     // Always verify GitHub is connected before returning cached data
     const { token, username } = await this.#getToken(userId);
 
-    const cached = await GithubData.findOne({ userId }).lean();
+    const cached = await GithubRepository.findGithubData(userId);
     const hasValidCache = Boolean(cached?.data?.profile?.login);
     const cacheAge = cached?.lastSyncedAt ? Date.now() - new Date(cached.lastSyncedAt).getTime() : Infinity;
 
@@ -671,7 +684,7 @@ class GitHubService {
 
   /** ── Disconnect GitHub (local accounts only) ───────────────────────── */
   static async disconnect(userId) {
-    const user = await User.findById(userId).select("authProvider oauth.github.id").lean();
+    const user = await GithubRepository.findUserAuthProvider(userId);
     if (!user) {
       throw new ApiError(404, "User not found.");
     }
@@ -679,18 +692,7 @@ class GitHubService {
       throw new ApiError(400, "Cannot disconnect GitHub from an account created with GitHub sign-in.");
     }
 
-    await Promise.all([
-      User.findByIdAndUpdate(userId, {
-        $unset: { "oauth.github": "", "handles.github": "" },
-        $set: {
-          "dashboardSummary.content": null,
-          "dashboardSummary.structured": null,
-          "dashboardSummary.dataSignature": null,
-          "dashboardSummary.lastGeneratedAt": null,
-        },
-      }),
-      GithubData.deleteOne({ userId }),
-    ]);
+    await GithubRepository.disconnectGithubAccount(userId);
 
     return { message: "GitHub account disconnected successfully." };
   }
@@ -700,14 +702,40 @@ class GitHubService {
     return { profile: dashboard.profile, orgs: dashboard.orgs || [] };
   }
 
-  static async getRepositories(userId) {
+  static async getRepositories(userId, { page = 1, limit = 100, language, sort } = {}) {
     const dashboard = await this.getDashboard(userId);
+    let repos = Array.isArray(dashboard.repos) ? [...dashboard.repos] : [];
+
+    if (language) {
+      const targetLang = language.toLowerCase();
+      repos = repos.filter((r) => String(r?.language || "").toLowerCase() === targetLang);
+    }
+    if (sort === "stars") {
+      repos.sort((a, b) => (b?.stargazers_count || 0) - (a?.stargazers_count || 0));
+    } else if (sort === "updated") {
+      repos.sort((a, b) => new Date(b?.pushed_at || b?.updated_at || 0) - new Date(a?.pushed_at || a?.updated_at || 0));
+    }
+
+    const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
+    const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 300) : 100;
+    const total = repos.length;
+    const start = (safePage - 1) * safeLimit;
+    const pagedRepos = repos.slice(start, start + safeLimit);
+    const totalPages = total > 0 ? Math.ceil(total / safeLimit) : 0;
+
     return {
-      repos: dashboard.repos || [],
+      repos: pagedRepos,
       languages: dashboard.metrics?.langBreakdown || [],
       topByStars: dashboard.topByStars || [],
       totalStars: dashboard.totalStars || 0,
       totalForks: dashboard.totalForks || 0,
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages,
+        hasMore: start + pagedRepos.length < total,
+      },
     };
   }
 

@@ -3,7 +3,6 @@ import authMiddleware from "../../middlewares/authMiddleware.js";
 import { csrfProtection } from "../../middlewares/csrfProtection.js";
 import AiController from "./controller.js";
 import {
-  aiInsightLimiter,
   dashboardSummaryLimiter,
   dashboardSummaryRefreshLimiter,
   apexCreateConvLimiter,
@@ -21,13 +20,7 @@ const router = Router();
 router.use(csrfProtection);
 router.use(authMiddleware);
 
-// ── Insight & Dashboard Summary ────────────────────────────────────────────────
-
-/**
- * GET /api/ai/insight/stream
- * Returns a Server-Sent Events stream of personalized AI growth insight.
- */
-router.get("/insight/stream", aiInsightLimiter, AiController.streamInsight);
+// ── Dashboard Summary ──────────────────────────────────────────────────────────
 
 /**
  * GET /api/ai/dashboard-summary

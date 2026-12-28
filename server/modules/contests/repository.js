@@ -1,5 +1,14 @@
 import Contest from "../../models/Contest.js";
 import ContestReminder from "../../models/ContestReminder.js";
+import ApiError from "../../utils/ApiError.js";
+
+const toSafeContestId = (contestId) => {
+  const num = Number(contestId);
+  if (!Number.isInteger(num) || num <= 0) {
+    throw new ApiError(400, "Invalid contest ID.", "INVALID_ID");
+  }
+  return num;
+};
 
 class ContestRepository {
   static async bulkUpsertContests(contests) {
@@ -26,7 +35,12 @@ class ContestRepository {
   }
 
   static async findByContestId(platform, contestId) {
-    return Contest.findOne({ platform, contestId }).lean();
+    const safePlatform = String(platform);
+    const safeContestId = toSafeContestId(contestId);
+    return Contest.findOne({
+      platform: { $eq: safePlatform },
+      contestId: { $eq: safeContestId },
+    }).lean();
   }
 
   static async getNonFinishedContestIds(platform = "codeforces") {
@@ -40,15 +54,27 @@ class ContestRepository {
   }
 
   static async addReminder(userId, platform, contestId) {
+    const safePlatform = String(platform);
+    const safeContestId = toSafeContestId(contestId);
     return ContestReminder.findOneAndUpdate(
-      { user: userId, platform, contestId },
-      { $setOnInsert: { user: userId, platform, contestId } },
+      {
+        user: userId,
+        platform: { $eq: safePlatform },
+        contestId: { $eq: safeContestId },
+      },
+      { $setOnInsert: { user: userId, platform: safePlatform, contestId: safeContestId } },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
   }
 
   static async removeReminder(userId, platform, contestId) {
-    return ContestReminder.findOneAndDelete({ user: userId, platform, contestId });
+    const safePlatform = String(platform);
+    const safeContestId = toSafeContestId(contestId);
+    return ContestReminder.findOneAndDelete({
+      user: userId,
+      platform: { $eq: safePlatform },
+      contestId: { $eq: safeContestId },
+    });
   }
 
   static async getReminderContestIds(userId, platform = "codeforces") {
@@ -80,15 +106,26 @@ class ContestRepository {
   }
 
   static async markNotified(userId, platform, contestId) {
+    const safePlatform = String(platform);
+    const safeContestId = toSafeContestId(contestId);
     const updated = await ContestReminder.findOneAndUpdate(
-      { user: userId, platform, contestId, notifiedAt: null },
+      {
+        user: userId,
+        platform: { $eq: safePlatform },
+        contestId: { $eq: safeContestId },
+        notifiedAt: null,
+      },
       { $set: { notifiedAt: new Date() } },
       { new: true }
     );
     if (updated) return updated;
 
     // Idempotent check: if the reminder exists and was already notified, return it
-    return ContestReminder.findOne({ user: userId, platform, contestId });
+    return ContestReminder.findOne({
+      user: userId,
+      platform: { $eq: safePlatform },
+      contestId: { $eq: safeContestId },
+    });
   }
 
   static async pruneStaleReminders(platform = "codeforces") {

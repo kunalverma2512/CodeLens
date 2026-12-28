@@ -2,6 +2,7 @@ import "./config/env.js";
 import mongoose from "mongoose";
 import app from "./app.js";
 import connectDB from "./config/db.js";
+import { closeRedis } from "./config/redis.js";
 import { startContestSyncJob } from "./jobs/contestSync.js";
 import { startContestReminderJob } from "./jobs/contestReminderJob.js";
 import logger from "./utils/logger.js";
@@ -55,6 +56,7 @@ const startServer = async () => {
       });
 
       await mongoose.connection.close(false);
+      await closeRedis();
       clearTimeout(forceExitTimer);
       logger.info("Graceful shutdown completed");
       process.exit(exitCode);
