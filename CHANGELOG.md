@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/kunalverma2512/CodeLens/compare/v1.4.0...v1.4.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **github:** clarify public-only GitHub PR scope in AI briefings and UI ([a2c179e](https://github.com/kunalverma2512/CodeLens/commit/a2c179e72744049823d6dae0f1103f44a8985a8d))
+
 ## [1.4.0](https://github.com/kunalverma2512/CodeLens/compare/v1.3.0...v1.4.0) (2026-12-28)
 
 
