@@ -628,7 +628,7 @@ export function TopReposTable({ repos }) {
     <Card>
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-5">
         <div>
-          <SectionLabel text="Project Portfolio" dotColor="#16382E" />
+          <SectionLabel text="Project Portfolio · Public Repos" dotColor="#16382E" />
           <SectionTitle>{sortTitle}</SectionTitle>
         </div>
 
@@ -1076,16 +1076,16 @@ export function PRFootprint({ prs, issues, mergeRatio }) {
   const hasMergeRatio = mergeRatio !== null && mergeRatio !== undefined;
 
   const kpis = [
-    { label: "Merged PRs", val: prsCount, accent: "cobalt" },
+    { label: "Public Merged PRs", val: prsCount, accent: "cobalt" },
     {
-      label: "Merge Rate",
+      label: "Public Merge Rate",
       val: hasMergeRatio ? mergeRatio : null,
       suffix: hasMergeRatio ? "%" : "",
       accent: "emerald",
     },
-    { label: "Issues Opened", val: issuesCount, accent: "amber" },
+    { label: "Public Issues", val: issuesCount, accent: "amber" },
     {
-      label: "Total Contributions",
+      label: "Total Public Activity",
       val: prsCount + issuesCount,
       accent: "neutral",
     },
@@ -1094,8 +1094,11 @@ export function PRFootprint({ prs, issues, mergeRatio }) {
   return (
     <Card>
       <div className="mb-6">
-        <SectionLabel text="Open Source Footprint" dotColor="#10B981" />
+        <SectionLabel text="Open Source Footprint · Public Repos" dotColor="#10B981" />
         <SectionTitle>Pull Requests & Issues</SectionTitle>
+        <p className="text-xs text-[#6E7685] mt-1.5 max-w-2xl">
+          All-time public repositories only. Private repo PRs and issues are never accessed because CodeLens uses read-only public GitHub OAuth.
+        </p>
       </div>
 
       <div className="border border-stone-200/90 bg-white divide-y sm:divide-y-0 sm:divide-x divide-stone-200/90 grid grid-cols-1 sm:grid-cols-4 mb-7">

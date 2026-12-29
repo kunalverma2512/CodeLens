@@ -236,6 +236,7 @@ OUTPUT REQUIREMENTS:
 - blindSpots: 1 to 3 specific gaps, decaying tags, struggled problem patterns, or engineering imbalances. Each apexPrompt must be a sharp, ready-to-send question tailored to this user's data.
 - next7Days: 2 to 3 concrete, checkable steps with exact tags, rating bands, struggled problems, or repository/PR habits from the telemetry.
 - Remember: GitHub data contains repository/PR/commit metadata only (not source code diffs), and Codeforces data contains submission metadata only (not source code). Never claim to have read their code.
+- GitHub OAuth is read-only public scope (read:user, user:email): repo lists, merged PR counts, PR merge rate, and issue counts only cover PUBLIC repositories, whereas 52-week contribution totals may include anonymized private repo counts. Never label missing private-repo PRs as unmerged or a "0% merge rate", and mention "public GitHub repos" in coverageNote when GitHub is connected.
 
 ${contextPromptBlock}
 

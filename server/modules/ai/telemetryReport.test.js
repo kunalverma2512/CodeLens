@@ -22,6 +22,7 @@ import CodeforcesRatingHistory from "../../models/CodeforcesRatingHistory.js";
 import GithubData from "../../models/GithubData.js";
 import ContestRepository from "../contests/repository.js";
 import CodeforcesRepository from "../codeforces/repository.js";
+import { buildPromptBlock } from "../../utils/apexContextCompiler.js";
 
 const SAMPLE_REPORT = {
   headline: "Your rating held flat at 1410 while 74% of recent solves stayed below 1300.",
@@ -308,5 +309,56 @@ describe("AiService.getDashboardSummary guards, cache invalidation & single-flig
     } finally {
       User.findByIdAndUpdate = orig;
     }
+  });
+
+  it("distinguishes public PR search from 52w contribution counts and flags private-repo PR gaps", () => {
+    const block = buildPromptBlock({
+      compiledAt: new Date().toISOString(),
+      profile: { name: "Demo", handles: {} },
+      codeforces: null,
+      github: {
+        username: "demo",
+        activityHealth: "active",
+        consistencyScore: 50,
+        totalCommits: 40,
+        totalContributions: 42,
+        totalRepos: 3,
+        totalStars: 5,
+        totalPRs: 2,
+        mergedPRCount: 0,
+        totalAuthoredPRs: 0,
+        mergeRatio: null,
+        totalReviews: 0,
+        totalIssues: 0,
+        totalIssuesOpened: 0,
+        activeDaysInYear: 20,
+        longestStreak: 5,
+        collabScore: 15,
+        osScore: 20,
+        diversityScore: 16,
+        daysSinceLastPush: 2,
+        topLanguages: [],
+        topRepos: [],
+        recentRepos: [],
+        topCommitRepos: [],
+        recentMergedPRs: [],
+      },
+      contests: null,
+      goals: [],
+    });
+
+    assert.ok(block.includes("PR contributions (52w, may include private repos): 2"));
+    assert.ok(block.includes("Public PRs (all-time): 0/0 merged"));
+    assert.ok(block.includes("Scope note: GitHub uses read-only public OAuth"));
+    assert.ok(block.includes("Private-repo PR gap detected: 2 PRs appear in 52w contributions vs 0 public authored PRs"));
+
+    const reportPrompt = buildTelemetryReportPrompt({
+      contextPromptBlock: block,
+      connectedPlatforms: { codeforces: false, github: true },
+    });
+    assert.ok(reportPrompt.includes("Never label missing private-repo PRs as unmerged"));
+
+    const apexPrompt = buildApexSystemPrompt(block);
+    assert.ok(apexPrompt.includes("GitHub OAuth is read-only public scope"));
   });
 });

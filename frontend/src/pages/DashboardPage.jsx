@@ -388,7 +388,7 @@ export default function DashboardPage() {
                       />
                       {typeof ghData?.prs?.total_count === "number" && (
                         <span className="font-mono text-xs text-[#6E7685]">
-                          <OdometerValue value={ghData.prs.total_count} className="font-mono" /> merged PRs
+                          <OdometerValue value={ghData.prs.total_count} className="font-mono" /> public merged PRs
                         </span>
                       )}
                     </div>
@@ -406,7 +406,7 @@ export default function DashboardPage() {
                     </div>
                     <div>
                       <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#6E7685]">
-                        {ghHasMergeRatio ? "Merge rate" : "Repos"}
+                        {ghHasMergeRatio ? "Public merge rate" : "Public repos"}
                       </p>
                       {ghHasMergeRatio ? (
                         <OdometerValue
