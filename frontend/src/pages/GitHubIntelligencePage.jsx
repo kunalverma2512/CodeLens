@@ -346,12 +346,12 @@ function ScoresSection({ metrics }) {
     {
       label: "Collaboration",
       score: metrics.collabScore,
-      desc: `${fmt(metrics.totalPRs)} PRs + ${fmt(metrics.totalReviews)} reviews`,
+      desc: `${fmt(metrics.totalPRs)} PRs + ${fmt(metrics.totalReviews)} reviews (52w)`,
     },
     {
       label: "Open Source Impact",
       score: metrics.osScore,
-      desc: "Repos receiving community stars",
+      desc: "Public owned repos receiving community stars",
     },
     {
       label: "Language Diversity",
@@ -405,7 +405,7 @@ function ScoresSection({ metrics }) {
           </div>
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6E7685]">
-              Total Commits
+              Commits (52w)
             </p>
             <p className="text-2xl sm:text-3xl font-bold font-mono text-[#111317] leading-tight">
               <OdometerValue
@@ -423,10 +423,13 @@ function ScoresSection({ metrics }) {
             </div>
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6E7685]">
-                PR Merge Rate
+                Public PR Merge Rate
               </p>
               <p className="text-2xl sm:text-3xl font-bold font-mono text-[#111317] leading-tight">
                 <OdometerValue value={metrics.mergeRatio} suffix="%" />
+              </p>
+              <p className="text-[10px] text-[#6E7685] mt-0.5">
+                All-time · public repos
               </p>
             </div>
           </div>

@@ -838,24 +838,41 @@ export function buildPromptBlock(ctx) {
       ? ` | Total Contributions (52w): ${gh.totalContributions}`
       : "";
     lines.push(
-      `Last repo push: ${gh.daysSinceLastPush !== null ? `${gh.daysSinceLastPush} days ago` : "unknown"} | Commits (52w): ${gh.totalCommits}${contribTotal} | Owned repos: ${gh.totalRepos ?? "N/A"} | Stars: ${gh.totalStars}`
+      `Last repo push: ${gh.daysSinceLastPush !== null ? `${gh.daysSinceLastPush} days ago` : "unknown"} | Commits (52w): ${gh.totalCommits}${contribTotal} | Public owned repos: ${gh.totalRepos ?? "N/A"} | Stars: ${gh.totalStars}`
     );
     lines.push(
       `Longest streak: ${gh.longestStreak ?? "N/A"}d | Active days (52w): ${gh.activeDaysInYear ?? "N/A"} | Scores: Collab ${gh.collabScore ?? "N/A"}/100, OS ${gh.osScore ?? "N/A"}/100, Diversity ${gh.diversityScore ?? "N/A"}/100`
     );
 
     const prParts = [];
-    if (gh.totalPRs !== null) prParts.push(`PRs (52w): ${gh.totalPRs}`);
+    if (gh.totalPRs !== null) {
+      prParts.push(`PR contributions (52w, may include private repos): ${gh.totalPRs}`);
+    }
     if (gh.mergedPRCount !== null) {
       const authored = gh.totalAuthoredPRs !== null ? `/${gh.totalAuthoredPRs}` : "";
-      prParts.push(`Merged: ${gh.mergedPRCount}${authored}`);
+      prParts.push(`Public PRs (all-time): ${gh.mergedPRCount}${authored} merged`);
     }
-    if (gh.mergeRatio !== null) prParts.push(`Merge Rate: ${gh.mergeRatio}%`);
-    if (gh.totalReviews !== null) prParts.push(`Reviews: ${gh.totalReviews}`);
-    if (gh.totalIssues !== null || gh.totalIssuesOpened !== null) {
-      prParts.push(`Issues: ${gh.totalIssues ?? gh.totalIssuesOpened}`);
+    if (gh.mergeRatio !== null) prParts.push(`Public PR merge rate: ${gh.mergeRatio}%`);
+    if (gh.totalReviews !== null) prParts.push(`Reviews (52w): ${gh.totalReviews}`);
+    if (gh.totalIssuesOpened !== null && gh.totalIssuesOpened !== undefined) {
+      prParts.push(`Public issues (all-time): ${gh.totalIssuesOpened}`);
+    } else if (gh.totalIssues !== null) {
+      prParts.push(`Issues (52w): ${gh.totalIssues}`);
     }
     if (prParts.length) lines.push(prParts.join(" | "));
+
+    lines.push(
+      "Scope note: GitHub uses read-only public OAuth (read:user, user:email). Repo lists, PR merge counts, merge rate, and issues reflect PUBLIC repositories only; 52w contribution totals may include anonymized private repo activity."
+    );
+    if (
+      typeof gh.totalPRs === "number" &&
+      typeof gh.totalAuthoredPRs === "number" &&
+      gh.totalPRs > gh.totalAuthoredPRs
+    ) {
+      lines.push(
+        `Private-repo PR gap detected: ${gh.totalPRs} PRs appear in 52w contributions vs ${gh.totalAuthoredPRs} public authored PRs — the difference is in private repositories (inaccessible to CodeLens). Do NOT describe these private PRs as unmerged or a 0% merge rate.`
+      );
+    }
 
     if (gh.topLanguages?.length) {
       const langStr = gh.topLanguages

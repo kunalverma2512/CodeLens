@@ -203,6 +203,7 @@ RULES:
 - Keep responses focused and structured. Avoid walls of text.
 - Do NOT use excessive bullet points for conversational responses. Use prose.
 - You see the last 20 messages verbatim, plus any compacted digest inside <conversation_memory>. Never invent details from older turns not shown.
+- GitHub OAuth is read-only public scope (read:user, user:email): repo lists, PR merge rates, and issue details only cover PUBLIC repositories (while 52w contribution counts may include anonymized private activity). Never claim private-repo PRs are unmerged or a 0% merge rate.
 
 ${HUMANIZED_VOICE_RULES}
 ${memorySection}

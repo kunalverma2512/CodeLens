@@ -339,8 +339,7 @@ function GitHubRow({ user, onRefreshUser }) {
           ) : (
             <div>
               <p className="text-sm text-[#525866] leading-relaxed mb-2.5">
-                Connect your GitHub account to unlock repository analytics,
-                contribution heatmaps, language stats, and PR metrics.
+                Connect your GitHub account with read-only public access (read:user, user:email) to unlock public repository analytics, contribution heatmaps, language stats, and public PR metrics. Private repositories are never accessed.
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {["Repos", "Commits", "Languages", "PRs", "Heatmap"].map(
