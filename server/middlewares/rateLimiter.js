@@ -95,14 +95,32 @@ export const dashboardSummaryLimiter = buildLimiter("dash-summary", {
 
 export const dashboardSummaryRefreshLimiter = buildLimiter("dash-refresh", {
   windowMs: 60 * 60 * 1000,
-  max: 5,
-  message: {
+  limit: (req) => (req.user?.aiConfig?.gemini?.status === "active" ? 20 : 5),
+  message: (req) => ({
     success: false,
-    message: "You can manually re-analyze your briefing up to 5 times per hour. Please wait before trying again.",
-  },
+    message:
+      req.user?.aiConfig?.gemini?.status === "active"
+        ? "You can manually re-analyze your briefing up to 20 times per hour with your own key. Please wait before trying again."
+        : "You can manually re-analyze your briefing up to 5 times per hour. Add your own free Gemini API key in Account Center for higher limits.",
+  }),
   keyGenerator: (req) => {
     if (req.user && req.user._id) {
       return `dash-summary-refresh:${req.user._id.toString()}`;
+    }
+    return ipKeyGenerator(req.ip || req.socket?.remoteAddress || "unknown");
+  },
+});
+
+export const aiKeyManageLimiter = buildLimiter("ai-key", {
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: {
+    success: false,
+    message: "Too many API key changes. Please wait a few minutes and try again.",
+  },
+  keyGenerator: (req) => {
+    if (req.user && req.user._id) {
+      return `ai-key:${req.user._id.toString()}`;
     }
     return ipKeyGenerator(req.ip || req.socket?.remoteAddress || "unknown");
   },
@@ -126,11 +144,14 @@ export const apexCreateConvLimiter = buildLimiter("apex-conv", {
 // ── APEX Chat rate limiter ─────────────────────────────────────────────────────
 export const apexChatLimiter = buildLimiter("apex-chat", {
   windowMs: 60 * 60 * 1000,
-  max: 20,
-  message: {
+  limit: (req) => (req.user?.aiConfig?.gemini?.status === "active" ? 100 : 20),
+  message: (req) => ({
     success: false,
-    message: "You have reached the APEX chat limit of 20 messages per hour. Please wait before sending more messages.",
-  },
+    message:
+      req.user?.aiConfig?.gemini?.status === "active"
+        ? "You have reached the hourly limit of 100 APEX messages with your own key. Please wait before sending more."
+        : "You have reached the shared limit of 20 APEX messages per hour. Add your own free Gemini API key in Key Settings for up to 100 messages/hour.",
+  }),
   keyGenerator: (req) => {
     if (req.user && req.user._id) {
       return `apex:${req.user._id.toString()}`;

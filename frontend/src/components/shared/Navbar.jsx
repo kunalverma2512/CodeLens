@@ -411,7 +411,8 @@ export default function Navbar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { isAuthenticated, user, logout } = useAuth();
-  const isApexWorkspace = location.pathname.startsWith("/apex-ai/workspace");
+  const isWorkspaceShell = location.pathname.startsWith("/apex-ai/workspace");
+  const isApexWorkspace = false;
 
   const [activeMenu, setActiveMenu] = useState(null); // "analytics" | "tools" | "resources" | null
   const [menuCenterX, setMenuCenterX] = useState(0);
@@ -621,9 +622,9 @@ export default function Navbar() {
     Math.min(menuCenterX - popoverHalfWidth, containerWidth - popoverHalfWidth * 2 - 12)
   );
 
-  // Inner architectural bar — zero compression on APEX workspace; 4-direction compression everywhere else
-  const innerBarClass = isApexWorkspace
-    ? "pointer-events-auto relative mx-auto flex w-full h-16 mt-0 items-center justify-between px-4 sm:px-6 lg:px-8 bg-[#0E1117]/95 border-b border-white/10"
+  // Inner architectural bar — flush light shell on APEX workspace; 4-direction compression everywhere else
+  const innerBarClass = isWorkspaceShell
+    ? "pointer-events-auto relative mx-auto flex w-full h-16 mt-0 items-center justify-between px-4 sm:px-6 lg:px-8 bg-white/95 border-b border-black/[0.06] backdrop-blur-md"
     : `pointer-events-auto relative flex items-center justify-between rounded-none transition-[max-width,width,height,margin,padding,background-color,box-shadow,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
         scrolled
           ? "mx-auto w-[calc(100%-1.5rem)] max-w-[980px] h-12 mt-2 px-3 sm:px-4 border border-[#111317]/15 bg-white/94 backdrop-blur-xl shadow-[0_12px_32px_-12px_rgba(17,19,23,0.16)]"
@@ -638,7 +639,7 @@ export default function Navbar() {
           className={innerBarClass}
         >
           {/* Live Scroll-Progress Beam (disabled on APEX workspace) */}
-          {!isApexWorkspace && (
+          {!isWorkspaceShell && (
             <motion.span
               aria-hidden="true"
               style={{ scaleX: smoothProgress }}
@@ -653,7 +654,7 @@ export default function Navbar() {
             className="shrink-0 rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] focus-visible:ring-offset-2"
             aria-label="CodeLens Home"
           >
-            <CodeLensLogo dark={isApexWorkspace} size={scrolled && !isApexWorkspace ? "sm" : "md"} />
+            <CodeLensLogo dark={isApexWorkspace} size={scrolled && !isWorkspaceShell ? "sm" : "md"} />
           </Link>
 
           {/* Center: Clean Desktop Navigation (max 4 items — zero crowding at 1024px) */}

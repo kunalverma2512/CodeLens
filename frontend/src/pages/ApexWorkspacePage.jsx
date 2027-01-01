@@ -1,26 +1,19 @@
-import { useState, useRef, useEffect, useCallback, isValidElement, Children } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-// eslint-disable-next-line no-unused-vars -- used via <motion.div> JSX member syntax
+// eslint-disable-next-line no-unused-vars -- used via <motion.*> JSX tags
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Plus,
-  Trash2,
-  MessageSquare,
-  ArrowUp,
+  Menu,
   ArrowDown,
   ArrowUpRight,
   AlertCircle,
   Loader2,
   X,
-  Menu,
-  Square,
-  Copy,
-  Check,
-  Sparkles,
+  Plus,
   Pin,
   PinOff,
+  Search,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 import {
   createConversation,
   listConversations,
@@ -29,23 +22,17 @@ import {
   togglePinConversation,
   sendMessage,
 } from "../services/apexService";
+import { getAiKeyStatus } from "../services/userService";
+import { useAuth } from "../context/AuthContext";
 import { LensCompanion } from "../components/illustrations/CodeLensArt";
-import { Badge } from "../components/ui/Primitives";
-import OpticalRayPlate from "../components/plates/OpticalRayPlate";
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function timeAgo(dateStr) {
-  if (!dateStr) return "";
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60000);
-  const hrs = Math.floor(diff / 3600000);
-  const days = Math.floor(diff / 86400000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${days}d ago`;
-}
+import PrismaticLensPlate from "../components/plates/PrismaticLensPlate";
+import { pickApexGreeting } from "../components/apex/apexGreetings";
+import ApexSidebar from "../components/apex/ApexSidebar";
+import ApexMessageItem from "../components/apex/ApexMessageItem";
+import ApexComposer from "../components/apex/ApexComposer";
+import ApexCommandPalette from "../components/apex/ApexCommandPalette";
+import ApexApiKeyModal from "../components/apex/ApexApiKeyModal";
+import AgentThinking from "../components/apex/AgentThinking";
 
 const STARTER_PROMPTS = [
   {
@@ -66,439 +53,26 @@ const STARTER_PROMPTS = [
   },
 ];
 
-function extractText(node) {
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (!node) return "";
-  if (Array.isArray(node)) return node.map(extractText).join("");
-  if (isValidElement(node)) return extractText(node.props?.children);
-  return "";
-}
-
-function CodeBlock({ children, ...props }) {
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  const childArr = Children.toArray(children);
-  const codeChild = childArr.find((el) => isValidElement(el));
-  const className = codeChild?.props?.className || "";
-  const langMatch = /language-([\w-]+)/.exec(className);
-  const langLabel = langMatch ? langMatch[1] : "code";
-  const rawCode = extractText(children).replace(/\n$/, "");
-
-  const handleCopy = async () => {
-    if (!rawCode) return;
-    try {
-      await navigator.clipboard.writeText(rawCode);
-      setCopied(true);
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard API unavailable
-    }
-  };
-
-  return (
-    <div className="my-3 overflow-hidden rounded-none border border-white/10 bg-[#141821]">
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-white/[0.03] px-3.5 py-2">
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400">
-          {langLabel}
-        </span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          aria-label={copied ? "Code copied" : "Copy code"}
-          className="inline-flex items-center gap-1.5 rounded-none border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] cursor-pointer"
-        >
-          {copied ? (
-            <>
-              <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-              <span className="text-emerald-400">Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy className="h-3 w-3" aria-hidden="true" />
-              <span>Copy</span>
-            </>
-          )}
-        </button>
-      </div>
-      <pre
-        className="m-0 overflow-x-auto bg-transparent p-4 font-mono text-xs leading-relaxed text-slate-200"
-        {...props}
-      >
-        {children}
-      </pre>
-    </div>
-  );
-}
-
-const MARKDOWN_COMPONENTS = {
-  table: ({ children, ...props }) => (
-    <div className="my-3 w-full overflow-x-auto rounded-none border border-white/10">
-      <table className="m-0 w-full border-collapse text-left text-xs" {...props}>
-        {children}
-      </table>
-    </div>
-  ),
-  pre: CodeBlock,
-};
-
-// ─── Apex Mark ────────────────────────────────────────────────────────────────
-
-function ApexAvatar() {
-  return (
-    <div
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none border border-white/10 bg-[#171B24] text-[#F15A29]"
-      aria-hidden="true"
-    >
-      <Sparkles className="h-4 w-4" strokeWidth={2} />
-    </div>
-  );
-}
-
-// ─── Message Bubble ───────────────────────────────────────────────────────────
-
-function MessageBubble({ message, isStreaming }) {
-  const isUser = message.role === "user";
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleCopy = async () => {
-    if (!message.content) return;
-    try {
-      await navigator.clipboard.writeText(message.content);
-      setCopied(true);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard API unavailable (e.g., insecure context or denied permission)
-    }
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-      className={`flex w-full ${isUser ? "justify-end" : "justify-start"} mb-6`}
-    >
-      {!isUser && (
-        <div className="mr-3.5 mt-0.5 shrink-0">
-          <ApexAvatar />
-        </div>
-      )}
-
-      <div
-        className={`flex min-w-0 flex-col ${
-          isUser
-            ? "max-w-[88%] items-end sm:max-w-[78%] lg:max-w-[68%]"
-            : "max-w-[calc(100%-3rem)] flex-1 items-start sm:max-w-[82%] lg:max-w-[78%]"
-        }`}
-      >
-        <div
-          className={`mb-1.5 flex items-center gap-2 px-0.5 ${
-            isUser ? "flex-row-reverse" : "flex-row"
-          }`}
-        >
-          <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-            {isUser ? "You" : "APEX"}
-          </span>
-          {message.timestamp && (
-            <span className="text-[11px] text-slate-400">
-              {timeAgo(message.timestamp)}
-            </span>
-          )}
-        </div>
-
-        {isUser ? (
-          <div className="rounded-none border border-[#E5E0D5]/80 bg-[#F7F5F0] px-4 py-3 text-sm leading-relaxed text-[#111317] shadow-sm">
-            <p className="whitespace-pre-wrap break-words font-medium">
-              {message.content}
-            </p>
-          </div>
-        ) : (
-          <div className="w-full min-w-0">
-            <div
-              className="prose prose-invert prose-sm max-w-none min-w-0 text-slate-200
-                prose-p:my-2 prose-p:leading-7 prose-p:text-slate-200
-                prose-li:my-1 prose-li:text-slate-200 prose-ul:my-2.5 prose-ol:my-2.5
-                prose-strong:font-semibold prose-strong:text-white
-                prose-a:text-[#FF845C] prose-a:underline-offset-2 hover:prose-a:text-white
-                prose-code:font-mono prose-code:text-[12.5px] prose-code:text-[#C7D2FE]
-                prose-code:bg-[#171B24] prose-code:border prose-code:border-white/10
-                prose-code:rounded-none prose-code:px-1.5 prose-code:py-0.5
-                prose-code:before:content-none prose-code:after:content-none
-                prose-pre:bg-transparent prose-pre:p-0 prose-pre:border-0
-                [&_pre_code]:border-0 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-slate-200
-                prose-headings:font-display prose-headings:font-semibold prose-headings:tracking-tight prose-headings:text-white
-                prose-h1:text-lg prose-h2:text-base prose-h3:text-sm
-                prose-blockquote:border-l-[#F15A29]/60 prose-blockquote:bg-[#141821]/60 prose-blockquote:py-1 prose-blockquote:pr-3 prose-blockquote:text-slate-300 prose-blockquote:rounded-none
-                prose-hr:border-white/10
-                prose-th:border-b prose-th:border-white/10 prose-th:bg-[#141821] prose-th:px-3 prose-th:py-2 prose-th:text-slate-200 prose-th:font-semibold
-                prose-td:border-b prose-td:border-white/5 prose-td:px-3 prose-td:py-2 prose-td:text-slate-300
-              "
-            >
-              <ReactMarkdown components={MARKDOWN_COMPONENTS}>
-                {message.content}
-              </ReactMarkdown>
-              {isStreaming && (
-                <span
-                  aria-hidden="true"
-                  className="ml-1 inline-block h-4 w-1.5 rounded-none bg-[#F15A29] align-middle animate-pulse"
-                />
-              )}
-            </div>
-
-            {!isStreaming && message.content && (
-              <div className="mt-2.5 flex items-center">
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  aria-label={copied ? "Copied to clipboard" : "Copy response"}
-                  className="inline-flex items-center gap-1.5 rounded-none border border-transparent px-2 py-1 text-[11px] font-medium text-slate-400 transition-colors hover:border-white/10 hover:bg-white/5 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29]"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      <span className="text-emerald-400">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      <span>Copy</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </motion.div>
-  );
-}
-
-// ─── Thinking Indicator ───────────────────────────────────────────────────────
-
-function ThinkingBubble({ statusText }) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.2 }}
-      className="mb-6 flex items-start"
-      role="status"
-      aria-live="polite"
-    >
-      <div className="mr-3.5 mt-0.5 shrink-0">
-        <ApexAvatar />
-      </div>
-      <div className="flex flex-col items-start">
-        <span className="mb-1.5 px-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-          APEX
-        </span>
-        <div className="inline-flex items-center gap-2.5 rounded-none border border-white/10 bg-[#141821] px-4 py-3">
-          <span className="text-xs font-medium text-slate-300">
-            {statusText || "Reading your telemetry"}
-          </span>
-          <span className="flex items-center gap-1" aria-hidden="true">
-            {[0, 1, 2].map((i) => (
-              <motion.span
-                key={i}
-                className="h-1.5 w-1.5 rounded-full bg-[#F15A29]"
-                animate={{ opacity: [0.25, 1, 0.25], scale: [0.85, 1.1, 0.85] }}
-                transition={{ duration: 1.1, repeat: Infinity, delay: i * 0.18 }}
-              />
-            ))}
-          </span>
-        </div>
-      </div>
-    </motion.div>
-  );
-}
-
-// ─── Sidebar Conversation Item ─────────────────────────────────────────────────
-
-function ConversationItem({ conv, isActive, onSelect, onDelete, onTogglePin }) {
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-
-  return (
-    <div
-      className={`group relative mx-2 mb-0.5 flex items-start rounded-none border transition-colors ${
-        isActive
-          ? "border-white/10 bg-[#1B202C]"
-          : "border-transparent hover:bg-white/[0.04]"
-      }`}
-    >
-      <button
-        type="button"
-        onClick={() => {
-          setConfirmingDelete(false);
-          onSelect(conv._id);
-        }}
-        aria-current={isActive ? "true" : undefined}
-        className={`flex min-w-0 flex-1 items-start gap-2.5 rounded-none px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] ${
-          confirmingDelete ? "pr-2" : "pr-16"
-        }`}
-      >
-        <MessageSquare
-          className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-            isActive ? "text-[#F15A29]" : "text-slate-400"
-          }`}
-        />
-        <span className="min-w-0 flex-1">
-          <span
-            className={`block truncate text-[13px] font-medium leading-snug ${
-              isActive ? "text-white" : "text-slate-200"
-            }`}
-          >
-            {conv.title}
-          </span>
-          {conv.lastMessagePreview && (
-            <span className="mt-0.5 block truncate text-[11px] leading-snug text-slate-400">
-              {conv.lastMessagePreview}
-            </span>
-          )}
-          <span className="mt-1 block text-[11px] text-slate-400">
-            {timeAgo(conv.updatedAt)}
-          </span>
-        </span>
-      </button>
-
-      {confirmingDelete ? (
-        <div className="flex shrink-0 items-center gap-1 pr-2 pt-2">
-          <button
-            type="button"
-            onClick={() => {
-              setConfirmingDelete(false);
-              onDelete(conv._id);
-            }}
-            aria-label={`Confirm delete conversation: ${conv.title}`}
-            className="rounded-none bg-rose-500/20 px-2 py-1 text-[11px] font-semibold text-rose-300 transition-colors hover:bg-rose-500/30 hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-          >
-            Delete
-          </button>
-          <button
-            type="button"
-            onClick={() => setConfirmingDelete(false)}
-            aria-label="Cancel delete"
-            className="rounded-none p-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29]"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ) : (
-        <div className="absolute right-2 top-2.5 flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => onTogglePin(conv._id, !conv.pinned)}
-            aria-label={conv.pinned ? `Unpin conversation: ${conv.title}` : `Pin conversation: ${conv.title}`}
-            className={`rounded-none p-1.5 transition-all hover:bg-white/10 hover:text-white focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] ${
-              conv.pinned
-                ? "text-[#F15A29] opacity-100"
-                : "text-slate-400 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-            }`}
-          >
-            {conv.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => setConfirmingDelete(true)}
-            aria-label={`Delete conversation: ${conv.title}`}
-            className="rounded-none p-1.5 text-slate-400 opacity-100 transition-all hover:bg-rose-500/15 hover:text-rose-300 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── Empty State ──────────────────────────────────────────────────────────────
-
-function EmptyChatState({ onNewConversation, onStarterPrompt, isCreating }) {
-  return (
-    <div className="relative flex w-full flex-col items-center justify-center rounded-none bg-[#0B0D11]/72 px-6 py-8 text-center backdrop-blur-[2px] border border-white/10 sm:px-10 sm:py-10">
-      <div className="relative mb-5">
-        <LensCompanion dark className="relative h-16 w-16" />
-      </div>
-
-      <Badge tone="ink-soft" className="mb-3">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-        APEX Studio · Real Telemetry
-      </Badge>
-
-      <h2 className="font-display mb-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-        Ask APEX anything about your growth
-      </h2>
-      <p className="mb-7 max-w-md text-sm leading-relaxed text-slate-400">
-        Grounded in your connected Codeforces and GitHub data. Honest reviews, focused study plans, and concrete next steps.
-      </p>
-
-      <div className="mb-6 grid w-full max-w-xl grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {STARTER_PROMPTS.map((item) => (
-          <button
-            key={item.prompt}
-            type="button"
-            disabled={isCreating}
-            onClick={() => onStarterPrompt(item.prompt)}
-            className="group flex flex-col justify-between rounded-none border border-white/10 bg-[#141821] p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[#F15A29]/50 hover:bg-[#191E2A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
-          >
-            <span className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-              <span>{item.label}</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-slate-400 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#FF845C]" />
-            </span>
-            <span className="text-[13px] font-medium leading-snug text-slate-200 group-hover:text-white">
-              {item.prompt}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      <button
-        type="button"
-        onClick={onNewConversation}
-        disabled={isCreating}
-        className="inline-flex items-center gap-2 rounded-none bg-[#F7F5F0] px-5 py-2.5 text-sm font-semibold text-[#111317] shadow-sm transition-all duration-150 hover:bg-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0D11] disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {isCreating ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Plus className="h-4 w-4" />
-        )}
-        New Conversation
-      </button>
-    </div>
-  );
-}
-
-// ─── Main Page Component ───────────────────────────────────────────────────────
+const MAX_CHARS = 4000;
 
 export default function ApexWorkspacePage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const initialPromptHandledRef = useRef(false);
 
-  // — Sidebar state —
-  const [sidebarOpen, setSidebarOpen] = useState(
-    () => typeof window !== "undefined" && window.innerWidth >= 768
+  // — Dynamic time-aware greeting state —
+  const [greetingSeed, setGreetingSeed] = useState(() =>
+    Math.floor(Math.random() * 1000)
   );
+  const [nowDate, setNowDate] = useState(() => new Date());
+
+  // — Sidebar & palette state —
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [keyModalOpen, setKeyModalOpen] = useState(false);
+  const [keyStatus, setKeyStatus] = useState(null);
   const [conversations, setConversations] = useState([]);
   const [siLoading, setSiLoading] = useState(true);
 
@@ -508,22 +82,22 @@ export default function ApexWorkspacePage() {
   const [convTitle, setConvTitle] = useState("");
   const [convLoading, setConvLoading] = useState(false);
 
-  // — Input + streaming state —
+  // — Composer + streaming state —
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
   const [toolStatus, setToolStatus] = useState(null);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState(null);
-  const [charCount, setCharCount] = useState(0);
   const [isNearBottom, setIsNearBottom] = useState(true);
-  const MAX_CHARS = 4000;
   const isBusy = isStreaming || isThinking;
 
   const cancelStreamRef = useRef(null);
-  const messagesContainerRef = useRef(null); // ← scroll THIS, not the page
+  const messagesContainerRef = useRef(null);
   const inputRef = useRef(null);
-  const isNearBottomRef = useRef(true); // track if user has scrolled up
+  const isNearBottomRef = useRef(true);
+
+  const activeConv = conversations.find((c) => c._id === activeConvId) || null;
 
   const abortActiveStream = useCallback(() => {
     if (cancelStreamRef.current) {
@@ -535,7 +109,7 @@ export default function ApexWorkspacePage() {
     setToolStatus(null);
   }, []);
 
-  // Cancel any in-flight SSE stream when leaving the page
+  // Cancel any in-flight SSE stream on unmount
   useEffect(() => {
     return () => {
       if (cancelStreamRef.current) {
@@ -545,19 +119,37 @@ export default function ApexWorkspacePage() {
     };
   }, []);
 
-  // ── Scroll container (not page) to bottom ────────────────────────────────
+  // Keep time-of-day greeting clock fresh every minute
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowDate(new Date());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Global Cmd/Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Direct scroll container positioning (never leaks scrollIntoView to body)
   const scrollToBottom = useCallback((force = false) => {
     const el = messagesContainerRef.current;
     if (!el) return;
     if (force || isNearBottomRef.current) {
-      // Direct DOM scroll — no scrollIntoView, which leaks to <body>
       el.scrollTop = el.scrollHeight;
       isNearBottomRef.current = true;
       setIsNearBottom(true);
     }
   }, []);
 
-  // Track whether user has scrolled away from bottom
   const handleContainerScroll = useCallback(() => {
     const el = messagesContainerRef.current;
     if (!el) return;
@@ -567,20 +159,18 @@ export default function ApexWorkspacePage() {
     setIsNearBottom(near);
   }, []);
 
-  // Scroll on new messages / thinking state change
   useEffect(() => {
     scrollToBottom();
   }, [messages, isThinking, scrollToBottom]);
 
-  // Load sidebar on mount
+  // Load conversation sidebar on mount
   useEffect(() => {
     let cancelled = false;
-
     const load = async () => {
       try {
         const res = await listConversations();
         if (!cancelled) {
-          setConversations(res.data.data.conversations);
+          setConversations(res.data.data.conversations || []);
         }
       } catch {
         if (!cancelled) {
@@ -592,8 +182,24 @@ export default function ApexWorkspacePage() {
         }
       }
     };
-
     load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load optional BYOK Gemini key status (fail open to shared default)
+  useEffect(() => {
+    let cancelled = false;
+    getAiKeyStatus()
+      .then((res) => {
+        if (!cancelled && res?.data) {
+          setKeyStatus(res.data);
+        }
+      })
+      .catch(() => {
+        // Keep shared default UI silently if status lookup fails
+      });
     return () => {
       cancelled = true;
     };
@@ -659,7 +265,7 @@ export default function ApexWorkspacePage() {
             )
           );
         }
-        setTimeout(() => inputRef.current?.focus(), 100);
+        setTimeout(() => inputRef.current?.focus(), 80);
       },
       (errMsg) => {
         setIsStreaming(false);
@@ -678,64 +284,72 @@ export default function ApexWorkspacePage() {
     cancelStreamRef.current = cancel;
   }, []);
 
-  const handleSelectConversation = async (id) => {
-    if (id === activeConvId) {
-      if (window.innerWidth < 768) setSidebarOpen(false);
-      return;
-    }
-    abortActiveStream();
+  const handleSelectConversation = useCallback(
+    async (id) => {
+      if (id === activeConvId) {
+        setMobileSidebarOpen(false);
+        return;
+      }
+      abortActiveStream();
 
-    setActiveConvId(id);
-    setMessages([]);
-    setConvLoading(true);
-    setError(null);
-    isNearBottomRef.current = true;
-    setIsNearBottom(true);
-    if (window.innerWidth < 768) setSidebarOpen(false);
-
-    try {
-      const res = await loadConversation(id);
-      const conv = res.data.data.conversation;
-      setMessages(conv.messages);
-      setConvTitle(conv.title);
-      setTimeout(() => scrollToBottom(true), 50);
-    } catch (err) {
-      setError(err.response?.data?.message || "Failed to load conversation.");
-    } finally {
-      setConvLoading(false);
-      setTimeout(() => inputRef.current?.focus(), 100);
-    }
-  };
-
-  const handleNewConversation = useCallback(async (initialPrompt = null) => {
-    if (isCreating) return;
-    abortActiveStream();
-    setIsCreating(true);
-    setError(null);
-    if (window.innerWidth < 768) setSidebarOpen(false);
-
-    try {
-      const res = await createConversation();
-      const conv = res.data.data.conversation;
-      setConversations((prev) => [conv, ...prev]);
-      setActiveConvId(conv._id);
+      setActiveConvId(id);
       setMessages([]);
-      setConvTitle(conv.title);
+      setConvLoading(true);
+      setError(null);
       isNearBottomRef.current = true;
       setIsNearBottom(true);
-      if (typeof initialPrompt === "string" && initialPrompt.trim()) {
-        startStreamingMessage(conv._id, initialPrompt);
-      } else {
-        setTimeout(() => inputRef.current?.focus(), 100);
-      }
-    } catch {
-      setError("Failed to create conversation. Please try again.");
-    } finally {
-      setIsCreating(false);
-    }
-  }, [abortActiveStream, isCreating, startStreamingMessage]);
+      setMobileSidebarOpen(false);
 
-  // Seed a new conversation automatically when deep-linked from Command Center blind spots
+      try {
+        const res = await loadConversation(id);
+        const conv = res.data.data.conversation;
+        setMessages(conv.messages || []);
+        setConvTitle(conv.title || "");
+        setTimeout(() => scrollToBottom(true), 40);
+      } catch (err) {
+        setError(err.response?.data?.message || "Failed to load conversation.");
+      } finally {
+        setConvLoading(false);
+        setTimeout(() => inputRef.current?.focus(), 80);
+      }
+    },
+    [abortActiveStream, activeConvId, scrollToBottom]
+  );
+
+  const handleNewConversation = useCallback(
+    async (initialPrompt = null) => {
+      if (isCreating) return;
+      abortActiveStream();
+      setIsCreating(true);
+      setError(null);
+      setMobileSidebarOpen(false);
+
+      try {
+        const res = await createConversation();
+        const conv = res.data.data.conversation;
+        setConversations((prev) => [conv, ...prev]);
+        setActiveConvId(conv._id);
+        setMessages([]);
+        setConvTitle(conv.title || "New Conversation");
+        isNearBottomRef.current = true;
+        setIsNearBottom(true);
+        if (typeof initialPrompt === "string" && initialPrompt.trim()) {
+          startStreamingMessage(conv._id, initialPrompt);
+        } else {
+          setGreetingSeed((prev) => prev + 1);
+          setNowDate(new Date());
+          setTimeout(() => inputRef.current?.focus(), 80);
+        }
+      } catch {
+        setError("Failed to create conversation. Please try again.");
+      } finally {
+        setIsCreating(false);
+      }
+    },
+    [abortActiveStream, isCreating, startStreamingMessage]
+  );
+
+  // Seed a new conversation when deep-linked from Command Center blind spots
   useEffect(() => {
     const seededPrompt = location.state?.initialPrompt;
     if (initialPromptHandledRef.current) return;
@@ -757,7 +371,10 @@ export default function ApexWorkspacePage() {
             if (Boolean(b.pinned) !== Boolean(a.pinned)) {
               return Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
             }
-            return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
+            return (
+              new Date(b.updatedAt || 0).getTime() -
+              new Date(a.updatedAt || 0).getTime()
+            );
           })
       );
     } catch {
@@ -776,6 +393,8 @@ export default function ApexWorkspacePage() {
         setActiveConvId(null);
         setMessages([]);
         setConvTitle("");
+        setGreetingSeed((prev) => prev + 1);
+        setNowDate(new Date());
         isNearBottomRef.current = true;
         setIsNearBottom(true);
       }
@@ -790,15 +409,30 @@ export default function ApexWorkspacePage() {
   }, [abortActiveStream]);
 
   const handleSend = useCallback(() => {
-    if (!input.trim() || isBusy || !activeConvId) return;
     const text = input.trim();
+    if (!text || isBusy || isCreating) return;
+
     setInput("");
-    setCharCount(0);
-    if (inputRef.current) {
-      inputRef.current.style.height = "auto";
+
+    if (!activeConvId) {
+      handleNewConversation(text);
+      return;
     }
+
     startStreamingMessage(activeConvId, text);
-  }, [input, isBusy, activeConvId, startStreamingMessage]);
+  }, [input, isBusy, isCreating, activeConvId, handleNewConversation, startStreamingMessage]);
+
+  const handleQuickPrompt = useCallback(
+    (promptText) => {
+      if (isBusy || isCreating) return;
+      if (!activeConvId) {
+        handleNewConversation(promptText);
+      } else {
+        startStreamingMessage(activeConvId, promptText);
+      }
+    },
+    [activeConvId, handleNewConversation, isBusy, isCreating, startStreamingMessage]
+  );
 
   const handleKeyDown = (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -811,281 +445,209 @@ export default function ApexWorkspacePage() {
     const val = e.target.value;
     if (val.length <= MAX_CHARS) {
       setInput(val);
-      setCharCount(val.length);
     }
   };
 
-  const showEmptyGrid = !activeConvId && !convLoading;
+  const showEmptyStage = (!activeConvId || messages.length === 0) && !convLoading && !isThinking;
+  const greeting = pickApexGreeting({
+    name: user?.name || "",
+    date: nowDate,
+    seed: greetingSeed,
+  });
 
-  // ── Render ──────────────────────────────────────────────────────────────────
   return (
-    <div className="relative flex h-[calc(100vh-64px)] supports-[height:100dvh]:h-[calc(100dvh-var(--nav-height))] w-full overflow-hidden bg-[#0B0D11] text-slate-50">
-      {/* ── MOBILE SIDEBAR BACKDROP ──────────────────────────────────────── */}
-      <AnimatePresence>
-        {sidebarOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            aria-hidden="true"
-            className="fixed inset-x-0 bottom-0 top-[var(--nav-height)] z-20 bg-black/65 backdrop-blur-[2px] md:hidden"
-            onClick={() => setSidebarOpen(false)}
-          />
-        )}
-      </AnimatePresence>
+    <div className="relative flex h-[calc(100vh-64px)] supports-[height:100dvh]:h-[calc(100dvh-var(--nav-height))] w-full gap-2 overflow-hidden bg-white p-2 text-[#111317] sm:gap-2.5 sm:p-2.5">
+      {/* ── ARCHITECTURAL SIDEBAR (sharp outer frame) ────────────────────── */}
+      <ApexSidebar
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+        conversations={conversations}
+        loading={siLoading}
+        activeConvId={activeConvId}
+        isCreating={isCreating}
+        onNewChat={() => handleNewConversation()}
+        onSelectConversation={handleSelectConversation}
+        onDeleteConversation={handleDeleteConversation}
+        onTogglePin={handleTogglePin}
+        onOpenSearch={() => setCommandOpen(true)}
+        keyStatus={keyStatus}
+        onOpenKeySettings={() => {
+          setMobileSidebarOpen(false);
+          setKeyModalOpen(true);
+        }}
+      />
 
-      {/* ── SIDEBAR ──────────────────────────────────────────────────────── */}
-      <aside
-        aria-label="Conversation history"
-        className={`fixed bottom-0 left-0 top-[var(--nav-height)] z-30 flex shrink-0 flex-col border-r border-white/10 bg-[#11141B] transition-all duration-200 ease-out md:static md:top-auto md:z-auto md:h-full ${
-          sidebarOpen
-            ? "visible w-72 translate-x-0"
-            : "invisible w-72 -translate-x-full md:w-0 md:translate-x-0 md:overflow-hidden md:border-r-0"
-        }`}
+      {/* ── MAIN CHAT PANE (sharp outer frame + PrismaticLensPlate) ──────── */}
+      <section
+        aria-label="APEX chat workspace"
+        className="relative flex h-full min-w-0 flex-1"
       >
-        <div className="flex h-full w-72 flex-col overflow-hidden">
-          {/* Sidebar Header */}
-          <div className="shrink-0 border-b border-white/10 px-4 pb-3.5 pt-4">
-            <div className="mb-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-none border border-white/10 bg-[#171B24] text-[#F15A29]">
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-                <span className="font-display text-sm font-semibold tracking-tight text-white">
-                  APEX Studio
-                </span>
-              </div>
+        <PrismaticLensPlate
+          mode={showEmptyStage ? "stage" : "reading"}
+          activePulse={isBusy}
+          className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-none border border-black/[0.09] bg-[#F6F6F7] apex-panel-shadow"
+        >
+        {/* Minimal floating header */}
+        <header className="relative z-10 flex h-13 shrink-0 items-center justify-between gap-3 px-3.5 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-label="Open sidebar"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-none text-[#52525B] transition-colors hover:bg-black/[0.05] hover:text-[#111317] md:hidden cursor-pointer"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+
+            <h1 className="font-display truncate text-[15px] font-semibold tracking-tight text-[#111317]">
+              {convTitle || (activeConvId ? "New Conversation" : "APEX")}
+            </h1>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {activeConv && (
               <button
                 type="button"
-                onClick={() => setSidebarOpen(false)}
-                aria-label="Close sidebar"
-                className="rounded-none p-1.5 text-slate-400 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] md:hidden"
+                onClick={() => handleTogglePin(activeConv._id, !activeConv.pinned)}
+                aria-label={activeConv.pinned ? "Unpin conversation" : "Pin conversation"}
+                title={activeConv.pinned ? "Unpin thread" : "Pin thread"}
+                className={`inline-flex h-8 w-8 items-center justify-center rounded-none transition-colors hover:bg-black/[0.05] cursor-pointer ${
+                  activeConv.pinned ? "text-[#F15A29]" : "text-[#71717A] hover:text-[#111317]"
+                }`}
               >
-                <X className="h-4 w-4" />
+                {activeConv.pinned ? (
+                  <PinOff className="h-4 w-4" />
+                ) : (
+                  <Pin className="h-4 w-4" />
+                )}
               </button>
-            </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              aria-label="Open quick search"
+              title="Quick search (⌘K)"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-none text-[#71717A] transition-colors hover:bg-black/[0.05] hover:text-[#111317] md:hidden cursor-pointer"
+            >
+              <Search className="h-4 w-4" />
+            </button>
 
             <button
               type="button"
               onClick={() => handleNewConversation()}
               disabled={isCreating}
-              className="flex w-full items-center justify-center gap-2 rounded-none border border-white/10 bg-[#171B24] px-4 py-2.5 text-xs font-semibold text-slate-100 transition-colors hover:border-[#F15A29]/50 hover:bg-[#1D222E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] disabled:cursor-not-allowed disabled:opacity-50"
+              aria-label="Start new chat"
+              title="New chat"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-none text-[#71717A] transition-colors hover:bg-black/[0.05] hover:text-[#111317] disabled:opacity-40 cursor-pointer"
             >
               {isCreating ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Plus className="h-3.5 w-3.5 text-[#F15A29]" />
+                <Plus className="h-4 w-4" />
               )}
-              New Conversation
             </button>
           </div>
+        </header>
 
-          {/* Conversation List */}
-          <div className="flex-1 overflow-y-auto py-3">
-            {siLoading ? (
-              <div className="flex items-center justify-center py-12">
-                <Loader2
-                  className="h-4 w-4 animate-spin text-slate-400"
-                  aria-label="Loading conversations"
-                />
-              </div>
-            ) : conversations.length === 0 ? (
-              <div className="px-4 py-12 text-center">
-                <MessageSquare
-                  className="mx-auto mb-2.5 h-6 w-6 text-slate-400"
-                  aria-hidden="true"
-                />
-                <p className="text-xs font-medium text-slate-300">
-                  No conversations yet
-                </p>
-                <p className="mt-1 text-[11px] text-slate-400">
-                  Start a chat to save history here.
-                </p>
-              </div>
-            ) : (
-              <>
-                <p className="px-4 pb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-                  History
-                </p>
-                {conversations.map((conv) => (
-                  <ConversationItem
-                    key={conv._id}
-                    conv={conv}
-                    isActive={conv._id === activeConvId}
-                    onSelect={handleSelectConversation}
-                    onDelete={handleDeleteConversation}
-                    onTogglePin={handleTogglePin}
-                  />
-                ))}
-              </>
-            )}
-          </div>
-
-          {/* Sidebar Footer */}
-          <div className="shrink-0 border-t border-white/10 px-4 py-3">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>Rate limit</span>
-              <span className="font-mono text-slate-300">20 / hour</span>
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      {/* ── MAIN CHAT AREA ───────────────────────────────────────────────── */}
-      <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Chat Header */}
-        <div className="relative z-20 flex h-12 shrink-0 items-center gap-3 border-b border-white/10 bg-[#0B0D11]/90 px-4 backdrop-blur-md">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen((v) => !v)}
-            aria-label={sidebarOpen ? "Close sidebar" : "Open sidebar"}
-            aria-expanded={sidebarOpen}
-            className="shrink-0 rounded-none p-1.5 text-slate-400 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29]"
+        {/* Scrollable message / empty area */}
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          <div
+            ref={messagesContainerRef}
+            onScroll={handleContainerScroll}
+            className="h-full overflow-y-auto"
+            style={{ overscrollBehavior: "contain" }}
           >
-            <Menu className="h-4 w-4" />
-          </button>
-
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            {activeConvId && (
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  isBusy ? "bg-[#F15A29] animate-pulse" : "bg-emerald-400"
-                }`}
-              />
-            )}
-            <h1 className="font-display truncate text-sm font-semibold tracking-tight text-slate-100">
-              {convTitle || (activeConvId ? "Loading..." : "APEX Workspace")}
-            </h1>
-          </div>
-
-          <Badge tone="ink-soft" className="hidden shrink-0 sm:inline-flex">
-            Real Data · Context-Aware
-          </Badge>
-        </div>
-
-        {/* ── Messages Container (with interactive OpticalRayPlate on empty stage) */}
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          {showEmptyGrid ? (
-            <OpticalRayPlate
-              theme="obsidian"
-              origin={[0.5, 0.42]}
-              rayCount={48}
-              interactive={true}
-              className="flex min-h-0 flex-1 flex-col"
-            >
-              <div
-                ref={messagesContainerRef}
-                onScroll={handleContainerScroll}
-                className="relative z-10 h-full min-h-0 flex-1 overflow-y-auto"
-                style={{ overscrollBehavior: "contain" }}
-              >
-                <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col items-center justify-center px-4 py-6 sm:px-8">
-                  <EmptyChatState
-                    onNewConversation={() => handleNewConversation()}
-                    onStarterPrompt={(prompt) => handleNewConversation(prompt)}
-                    isCreating={isCreating}
+            <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 pb-6 pt-3 sm:px-6">
+              {convLoading ? (
+                <div className="flex flex-1 items-center justify-center py-20">
+                  <Loader2
+                    className="h-5 w-5 animate-spin text-[#71717A]"
+                    aria-label="Loading conversation"
                   />
                 </div>
-              </div>
-            </OpticalRayPlate>
-          ) : (
-            <div
-              ref={messagesContainerRef}
-              onScroll={handleContainerScroll}
-              className="relative z-10 min-h-0 flex-1 overflow-y-auto"
-              style={{ overscrollBehavior: "contain" }}
-            >
-              <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-6 sm:px-8">
-                {/* Loading conversation */}
-                {convLoading && (
-                  <div className="flex flex-1 items-center justify-center py-20">
-                    <Loader2
-                      className="h-5 w-5 animate-spin text-slate-400"
-                      aria-label="Loading conversation"
+              ) : showEmptyStage ? (
+                <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
+                  <div className="mb-5">
+                    <LensCompanion className="h-14 w-14" />
+                  </div>
+
+                  <p className="mb-2.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.14em] text-[#71717A]">
+                    {greeting.clock} · {greeting.periodLabel}
+                  </p>
+
+                  <motion.h2
+                    key={greeting.headline}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                    className="font-display max-w-xl text-2xl font-semibold tracking-[-0.03em] text-[#111317] sm:text-[32px] sm:leading-[1.15]"
+                  >
+                    {greeting.headline}
+                  </motion.h2>
+                  <p className="mt-2.5 max-w-md text-sm leading-relaxed text-[#71717A]">
+                    {greeting.subtitle}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-5 pt-2">
+                  {messages.map((msg, i) => (
+                    <ApexMessageItem
+                      key={msg._streamId || `${msg.role}-${i}`}
+                      message={msg}
+                      isStreaming={
+                        isStreaming &&
+                        i === messages.length - 1 &&
+                        msg.role === "assistant"
+                      }
                     />
-                  </div>
-                )}
+                  ))}
 
-                {/* Messages */}
-                {activeConvId && !convLoading && (
-                  <div className="flex flex-col">
-                    {messages.length === 0 && !isThinking && (
-                      <div className="flex flex-col items-center justify-center py-12 text-center sm:py-16">
-                        <LensCompanion dark className="mb-4 h-14 w-14" />
-                        <p className="font-display text-lg font-semibold text-white">
-                          Conversation ready
-                        </p>
-                        <p className="mt-1 mb-7 max-w-md text-sm text-slate-400">
-                          Ask about your ratings, repos, or next study sprint — or pick a starter prompt below.
-                        </p>
-                        <div className="grid w-full max-w-xl grid-cols-1 gap-2.5 sm:grid-cols-2">
-                          {STARTER_PROMPTS.map((item) => (
-                            <button
-                              key={item.prompt}
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => startStreamingMessage(activeConvId, item.prompt)}
-                              className="group flex flex-col justify-between rounded-none border border-white/10 bg-[#141821] p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[#F15A29]/50 hover:bg-[#191E2A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              <span className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-                                <span>{item.label}</span>
-                                <ArrowUpRight className="h-3.5 w-3.5 text-slate-400 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#FF845C]" />
-                              </span>
-                              <span className="text-[13px] font-medium leading-snug text-slate-200 group-hover:text-white">
-                                {item.prompt}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                  <AnimatePresence>
+                    {isThinking && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.16 }}
+                        className="px-1 pt-0.5"
+                      >
+                        <AgentThinking
+                          label={toolStatus || "Thinking"}
+                          variant="wave"
+                        />
+                      </motion.div>
                     )}
+                  </AnimatePresence>
 
-                    {messages.map((msg, i) => (
-                      <MessageBubble
-                        key={msg._streamId || `${msg.role}-${i}`}
-                        message={msg}
-                        isStreaming={
-                          isStreaming &&
-                          i === messages.length - 1 &&
-                          msg.role === "assistant"
-                        }
-                      />
-                    ))}
-
-                    <AnimatePresence>
-                      {isThinking && <ThinkingBubble statusText={toolStatus} />}
-                    </AnimatePresence>
-
-                    {/* Scroll anchor — zero-height div, never scrollIntoView */}
-                    <div className="h-px" />
-                  </div>
-                )}
-              </div>
+                  <div className="h-px" />
+                </div>
+              )}
             </div>
-          )}
+          </div>
 
-          {/* Floating Jump to latest button */}
+          {/* Floating Jump-to-latest pill */}
           <AnimatePresence>
-            {!isNearBottom && messages.length > 0 && !showEmptyGrid && (
+            {!isNearBottom && messages.length > 0 && !showEmptyStage && (
               <motion.button
                 type="button"
-                initial={{ opacity: 0, y: 10, scale: 0.96 }}
+                initial={{ opacity: 0, y: 8, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                transition={{ duration: 0.18 }}
+                exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                transition={{ duration: 0.16 }}
                 onClick={() => scrollToBottom(true)}
-                className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-none border border-white/15 bg-[#171B24]/95 px-3.5 py-1.5 text-xs font-semibold text-slate-100 shadow-lg backdrop-blur-md transition-colors hover:border-[#F15A29]/60 hover:bg-[#1E2430] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] cursor-pointer"
+                className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/95 px-3.5 py-1.5 text-xs font-medium text-[#111317] shadow-lg backdrop-blur-md transition-colors hover:bg-white cursor-pointer"
               >
                 <span>Jump to latest</span>
-                <ArrowDown className="h-3.5 w-3.5 text-[#F15A29]" aria-hidden="true" />
+                <ArrowDown className="h-3.5 w-3.5 text-[#52525B]" aria-hidden="true" />
               </motion.button>
             )}
           </AnimatePresence>
         </div>
 
-        {/* ── Error Banner ─────────────────────────────────────────────────── */}
+        {/* Error Banner */}
         <AnimatePresence>
           {error && (
             <motion.div
@@ -1093,15 +655,15 @@ export default function ApexWorkspacePage() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               role="alert"
-              className="relative z-10 mx-auto mb-2 flex w-[calc(100%-2rem)] max-w-4xl items-center gap-2.5 rounded-none border border-rose-500/30 bg-rose-950/50 px-4 py-2.5 text-xs text-rose-200 sm:w-[calc(100%-4rem)]"
+              className="mx-auto mb-2 flex w-[calc(100%-1.5rem)] max-w-3xl items-center gap-2.5 rounded-none border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 sm:w-[calc(100%-2.5rem)]"
             >
-              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
               <span className="flex-1">{error}</span>
               <button
                 type="button"
                 onClick={() => setError(null)}
                 aria-label="Dismiss error"
-                className="rounded-none p-0.5 text-rose-300 transition-colors hover:bg-rose-500/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="rounded-none p-0.5 text-rose-600 transition-colors hover:bg-rose-100 cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -1109,100 +671,79 @@ export default function ApexWorkspacePage() {
           )}
         </AnimatePresence>
 
-        {/* ── Composer / Input Bar ─────────────────────────────────────────── */}
-        <div className="relative z-10 shrink-0 border-t border-white/10 bg-[#0B0D11]/95 px-4 pb-4 pt-3 backdrop-blur-md sm:px-8">
-          <div className="mx-auto w-full max-w-4xl">
-            <div
-              className={`flex items-end gap-2.5 rounded-none border px-4 py-3 transition-all duration-200 ${
-                activeConvId
-                  ? "border-white/10 bg-[#171B24] focus-within:border-[#F15A29]/60 focus-within:ring-2 focus-within:ring-[#F15A29]/15"
-                  : "border-white/10 bg-[#141821]/60"
-              }`}
+        {/* Relocated starter prompt strip docked quietly above the composer */}
+        <AnimatePresence>
+          {showEmptyStage && (
+            <motion.div
+              key="apex-starter-dock"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              aria-label="Suggested prompts"
+              className="mx-auto mb-1.5 flex w-full max-w-3xl flex-wrap items-center justify-center gap-1.5 px-3 sm:px-5"
             >
-              <textarea
-                ref={inputRef}
-                value={input}
-                onChange={handleInputChange}
-                onKeyDown={handleKeyDown}
-                aria-label="Message APEX"
-                placeholder={
-                  activeConvId
-                    ? "Ask APEX — grounded in your real data..."
-                    : "Select a starter prompt or create a conversation..."
-                }
-                disabled={!activeConvId || isBusy}
-                rows={1}
-                className="flex-1 resize-none bg-transparent text-sm leading-relaxed text-slate-100 placeholder:text-slate-400 outline-none disabled:cursor-not-allowed"
-                style={{
-                  maxHeight: "160px",
-                  minHeight: "24px",
-                  scrollbarWidth: "none",
-                }}
-                onInput={(e) => {
-                  e.target.style.height = "auto";
-                  e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
-                }}
-              />
+              {STARTER_PROMPTS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  title={item.prompt}
+                  disabled={isCreating || isBusy}
+                  onClick={() => handleQuickPrompt(item.prompt)}
+                  className="group inline-flex items-center gap-1 rounded-none border border-black/[0.08] bg-white/80 px-2.5 py-1 text-[11.5px] font-medium text-[#3F3F46] backdrop-blur-sm transition-colors hover:border-black/25 hover:bg-white hover:text-[#111317] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                >
+                  <span>{item.label}</span>
+                  <ArrowUpRight
+                    className="h-3 w-3 text-[#A1A1AA] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#111317]"
+                    aria-hidden="true"
+                  />
+                </button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-              <div className="flex shrink-0 items-center gap-2 pb-0.5">
-                {charCount > 3500 && (
-                  <span
-                    className={`font-mono text-[11px] ${
-                      charCount > 3900 ? "text-rose-400" : "text-slate-400"
-                    }`}
-                  >
-                    {MAX_CHARS - charCount}
-                  </span>
-                )}
+        {/* Pill Composer wrapped in ComposerLoader */}
+        <ApexComposer
+          inputRef={inputRef}
+          value={input}
+          onChange={handleInputChange}
+          onKeyDown={handleKeyDown}
+          onSend={handleSend}
+          onStop={handleStopGenerating}
+          isBusy={isBusy}
+          isCreating={isCreating}
+          thinkingStatus={toolStatus}
+          showThinking={isThinking}
+          messageCount={messages.length}
+          maxChars={MAX_CHARS}
+          starterPrompts={STARTER_PROMPTS}
+          onSelectStarterPrompt={handleQuickPrompt}
+          keyStatus={keyStatus}
+          onOpenKeySettings={() => setKeyModalOpen(true)}
+        />
+        </PrismaticLensPlate>
+      </section>
 
-                {isBusy ? (
-                  <button
-                    type="button"
-                    onClick={handleStopGenerating}
-                    aria-label="Stop generating"
-                    title="Stop generating"
-                    className="flex h-8 w-8 items-center justify-center rounded-none border border-[#F15A29]/40 bg-[#F15A29]/15 text-[#FF845C] transition-colors hover:bg-[#F15A29]/25 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29]"
-                  >
-                    <Square className="h-3.5 w-3.5 fill-current" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleSend}
-                    disabled={!input.trim() || !activeConvId}
-                    aria-label="Send message"
-                    className={`flex h-8 w-8 items-center justify-center rounded-none transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F15A29] disabled:cursor-not-allowed disabled:active:scale-100 ${
-                      input.trim() && activeConvId
-                        ? "bg-[#F15A29] text-white hover:bg-[#E04E1F] shadow-sm"
-                        : "bg-white/10 text-slate-400 opacity-50"
-                    }`}
-                  >
-                    <ArrowUp className="h-4 w-4" strokeWidth={2.25} />
-                  </button>
-                )}
-              </div>
-            </div>
+      {/* ── COMMAND PALETTE (⌘K / Ctrl+K) ─────────────────────────────────── */}
+      <ApexCommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        conversations={conversations}
+        starterPrompts={STARTER_PROMPTS}
+        onNewChat={() => handleNewConversation()}
+        onSelectConversation={handleSelectConversation}
+        onSelectStarterPrompt={handleQuickPrompt}
+        onOpenKeyInfo={() => setKeyModalOpen(true)}
+      />
 
-            <div className="mt-2 flex items-center justify-between px-1">
-              <span className="text-[11px] text-slate-400">
-                <kbd className="rounded-none border border-white/10 bg-[#171B24] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                  Enter
-                </kbd>{" "}
-                send &nbsp;·&nbsp;{" "}
-                <kbd className="rounded-none border border-white/10 bg-[#171B24] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                  Shift+Enter
-                </kbd>{" "}
-                newline
-              </span>
-              {activeConvId && (
-                <span className="text-[11px] text-slate-400">
-                  {isBusy ? "Streaming response..." : "APEX · Real data only"}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* ── OPTIONAL BYOK GEMINI KEY MODAL ────────────────────────────────── */}
+      <ApexApiKeyModal
+        open={keyModalOpen}
+        onClose={() => setKeyModalOpen(false)}
+        keyStatus={keyStatus}
+        onKeyStatusChange={(next) => setKeyStatus(next)}
+      />
     </div>
   );
 }

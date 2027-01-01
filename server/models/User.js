@@ -77,6 +77,17 @@ const userSchema = new mongoose.Schema({
       github: { type: Boolean, default: false }
     },
     lastGeneratedAt: { type: Date, default: null }
+  },
+
+  // Optional Bring Your Own Key (BYOK) AI configuration
+  aiConfig: {
+    gemini: {
+      encryptedApiKey: { type: String, select: false, default: null },
+      keyHint: { type: String, default: null },
+      status: { type: String, enum: ["active", "invalid"], default: null },
+      addedAt: { type: Date, default: null },
+      lastValidatedAt: { type: Date, default: null }
+    }
   }
 }, { timestamps: true });
 

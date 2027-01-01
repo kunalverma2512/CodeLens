@@ -107,6 +107,19 @@ class AiRepository {
       { new: true }
     );
   }
+
+  static async findUserEncryptedAiKey(userId) {
+    const user = await User.findById(userId)
+      .select("+aiConfig.gemini.encryptedApiKey aiConfig.gemini.status aiConfig.gemini.keyHint")
+      .lean();
+    return user?.aiConfig?.gemini || null;
+  }
+
+  static async markUserAiKeyInvalid(userId) {
+    return User.findByIdAndUpdate(userId, {
+      $set: { "aiConfig.gemini.status": "invalid" },
+    });
+  }
 }
 
 export default AiRepository;

@@ -223,6 +223,23 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Goal deleted }
+  /api/user/ai-key:
+    get:
+      summary: Get optional BYOK Gemini API key status (masked hint only; never returns raw key)
+      responses:
+        "200": { description: Current key mode, hint, status, and hourly limits }
+    put:
+      summary: Validate live with Google Gemini, encrypt with AES-256-GCM + userId AAD, and save user BYOK Gemini API key
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Verified and saved }
+        "400": { description: Invalid format or rejected by Google }
+        "429": { description: BYOK key quota exceeded or rate limit hit }
+    delete:
+      summary: Remove saved BYOK Gemini API key and revert to shared platform key
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Reverted to platform key }
   /api/codeforces/connect:
     post:
       summary: Initiate Codeforces handle verification

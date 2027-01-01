@@ -73,6 +73,7 @@ export const env = {
   CSRF_SECRET: process.env.CSRF_SECRET || null,
   GITHUB_TOKEN_ENCRYPTION_KEY: process.env.GITHUB_TOKEN_ENCRYPTION_KEY || null,
   GITHUB_STATE_SECRET: process.env.GITHUB_STATE_SECRET || null,
+  AI_KEY_ENCRYPTION_KEY: process.env.AI_KEY_ENCRYPTION_KEY || null,
   STRICT_PROD_SECRETS: process.env.STRICT_PROD_SECRETS === "true",
   REDIS_URL: process.env.REDIS_URL || null,
   LOG_LEVEL: process.env.LOG_LEVEL || null,

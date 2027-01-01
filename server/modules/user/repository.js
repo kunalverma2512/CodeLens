@@ -1,7 +1,7 @@
 import User from "../../models/User.js";
 
 export const PUBLIC_USER_PROJECTION =
-  "-password -security -dashboardSummary -oauth.github.accessToken -__v";
+  "-password -security -dashboardSummary -oauth.github.accessToken -aiConfig.gemini.encryptedApiKey -__v";
 
 const CLEAR_DASHBOARD_SUMMARY = {
   "dashboardSummary.content": null,
@@ -87,6 +87,54 @@ class UserRepository {
       .select("goals")
       .lean();
     return updated ? updated.goals || [] : null;
+  }
+
+  // ── Optional BYOK Gemini API Key ──────────────────────────────────────────
+
+  static async getAiKeyStatus(userId) {
+    const user = await User.findById(userId)
+      .select("aiConfig.gemini.keyHint aiConfig.gemini.status aiConfig.gemini.addedAt aiConfig.gemini.lastValidatedAt")
+      .lean();
+    return user ? user.aiConfig?.gemini || null : undefined;
+  }
+
+  static async saveAiKey(userId, { encryptedApiKey, keyHint, now = new Date() }) {
+    const updated = await User.findByIdAndUpdate(
+      userId,
+      {
+        $set: {
+          "aiConfig.gemini.encryptedApiKey": encryptedApiKey,
+          "aiConfig.gemini.keyHint": keyHint,
+          "aiConfig.gemini.status": "active",
+          "aiConfig.gemini.addedAt": now,
+          "aiConfig.gemini.lastValidatedAt": now,
+        },
+      },
+      { new: true }
+    )
+      .select("aiConfig.gemini.keyHint aiConfig.gemini.status aiConfig.gemini.addedAt aiConfig.gemini.lastValidatedAt")
+      .lean();
+    return updated ? updated.aiConfig?.gemini || null : null;
+  }
+
+  static async markAiKeyStatus(userId, status) {
+    return User.findByIdAndUpdate(
+      userId,
+      { $set: { "aiConfig.gemini.status": status } },
+      { new: true }
+    )
+      .select("aiConfig.gemini.status")
+      .lean();
+  }
+
+  static async deleteAiKey(userId) {
+    return User.findByIdAndUpdate(
+      userId,
+      { $unset: { "aiConfig.gemini": "" } },
+      { new: true }
+    )
+      .select("_id")
+      .lean();
   }
 }
 

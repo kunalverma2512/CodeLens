@@ -1,5 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import logger from "../../utils/logger.js";
+import ApiError from "../../utils/ApiError.js";
+import { redactApiKeys } from "../../utils/cryptoHelper.js";
 
 const DEFAULT_PRIMARY_MODEL = "gemini-2.5-flash";
 const DEFAULT_FALLBACK_MODEL = "gemini-2.5-flash-lite";
@@ -8,6 +10,7 @@ const DEFAULT_TIMEOUT_MS = 35_000;
 
 let aiClient = null;
 let overrideClient = null;
+let clientFactory = null;
 
 export const getPrimaryModel = () =>
   (process.env.GEMINI_MODEL || "").trim() || DEFAULT_PRIMARY_MODEL;
@@ -35,10 +38,16 @@ export const getLlmTimeoutMs = () => {
   return parsed;
 };
 
-export const getAiClient = () => {
+export const getAiClient = (apiKey = null) => {
   if (overrideClient) return overrideClient;
+  if (apiKey && typeof apiKey === "string" && apiKey.trim()) {
+    const cleanKey = apiKey.trim();
+    return clientFactory ? clientFactory(cleanKey) : new GoogleGenAI({ apiKey: cleanKey });
+  }
   if (!aiClient) {
-    aiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    aiClient = clientFactory
+      ? clientFactory(process.env.GEMINI_API_KEY)
+      : new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   }
   return aiClient;
 };
@@ -47,9 +56,77 @@ export const setAiClientForTests = (client) => {
   overrideClient = client;
 };
 
+export const _setClientFactoryForTests = (factory) => {
+  clientFactory = factory;
+};
+
 export const resetAiClientForTests = () => {
   overrideClient = null;
+  clientFactory = null;
 };
+
+export const isAuthLlmError = (err) => {
+  if (!err) return false;
+  const status = err.status ?? err.statusCode ?? err.response?.status;
+  if (status === 401 || status === 403) return true;
+  const msg = String(err.message || "").toLowerCase();
+  return /api_key_invalid|api key not valid|invalid api key|permission_denied|unauthenticated/.test(
+    msg
+  );
+};
+
+/**
+ * Lightweight 1-token validation call for a user-supplied Gemini API key.
+ * Rejects invalid/unauthorized/rate-limited keys before persisting them.
+ */
+export async function validateGeminiApiKey(apiKey, { timeoutMs = 10_000 } = {}) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) {
+    throw new ApiError(400, "Gemini API key is required.", "INVALID_API_KEY");
+  }
+
+  const { controller, cleanup } = createLinkedAbortController(null, timeoutMs);
+  const model = getFallbackModel() || getPrimaryModel();
+
+  try {
+    await getAiClient(cleanKey).models.generateContent({
+      model,
+      contents: "ok",
+      config: {
+        maxOutputTokens: 1,
+        thinkingConfig: { thinkingBudget: 0 },
+        abortSignal: controller.signal,
+      },
+    });
+    return { valid: true };
+  } catch (err) {
+    if (isAuthLlmError(err)) {
+      throw new ApiError(
+        400,
+        "That Gemini API key was rejected by Google. Check that you copied the full key.",
+        "INVALID_API_KEY"
+      );
+    }
+    if (isRateLimitLlmError(err)) {
+      throw new ApiError(
+        429,
+        "That Gemini API key is currently rate-limited by Google. Try again in a minute.",
+        "BYOK_QUOTA_EXCEEDED"
+      );
+    }
+    logger.warn(
+      { err: redactApiKeys(err?.message || "unknown error") },
+      "gemini_byok_validation_failed"
+    );
+    throw new ApiError(
+      502,
+      "Could not reach Google Gemini to verify the key right now. Please try again.",
+      "GEMINI_VALIDATION_UNAVAILABLE"
+    );
+  } finally {
+    cleanup();
+  }
+}
 
 export const isRateLimitLlmError = (err) => {
   if (!err) return false;
@@ -190,6 +267,8 @@ export async function generateContentWithRetry({
   signal = null,
   retryDelaysMs = [500],
   timeoutMs = getLlmTimeoutMs(),
+  apiKey = null,
+  keySource = "platform",
 }) {
   const candidates = buildModelCandidates();
   const { controller, cleanup } = createLinkedAbortController(signal, timeoutMs);
@@ -203,7 +282,7 @@ export async function generateContentWithRetry({
       for (let attempt = 0; attempt <= delays.length; attempt += 1) {
         const startedAtMs = Date.now();
         try {
-          const response = await getAiClient().models.generateContent({
+          const response = await getAiClient(apiKey).models.generateContent({
             model,
             contents,
             config: buildEffectiveConfig(config, controller.signal),
@@ -215,6 +294,7 @@ export async function generateContentWithRetry({
             {
               operation,
               model,
+              keySource,
               attempt,
               durationMs,
               promptTokens: usage.promptTokenCount,
@@ -236,7 +316,7 @@ export async function generateContentWithRetry({
           if (isRateLimitLlmError(err)) {
             if (mIdx < candidates.length - 1) {
               logger.warn(
-                { operation, fromModel: model, toModel: candidates[mIdx + 1], err: err.message },
+                { operation, keySource, fromModel: model, toModel: candidates[mIdx + 1], err: redactApiKeys(err.message) },
                 "llm_rate_limit_fallback"
               );
               break;
@@ -245,13 +325,13 @@ export async function generateContentWithRetry({
           }
           if (attempt < delays.length) {
             logger.warn(
-              { operation, model, attempt, delayMs: delays[attempt], err: err.message },
+              { operation, keySource, model, attempt, delayMs: delays[attempt], err: redactApiKeys(err.message) },
               "llm_generate_retry"
             );
             await waitMs(delays[attempt], controller.signal);
           } else if (mIdx < candidates.length - 1) {
             logger.warn(
-              { operation, fromModel: model, toModel: candidates[mIdx + 1], err: err.message },
+              { operation, keySource, fromModel: model, toModel: candidates[mIdx + 1], err: redactApiKeys(err.message) },
               "llm_model_fallback"
             );
           }
@@ -276,6 +356,8 @@ export async function generateContentStreamWithRetry({
   signal = null,
   retryDelaysMs = [500],
   timeoutMs = getLlmTimeoutMs(),
+  apiKey = null,
+  keySource = "platform",
 }) {
   const candidates = buildModelCandidates();
   const { controller, cleanup } = createLinkedAbortController(signal, timeoutMs);
@@ -288,7 +370,7 @@ export async function generateContentStreamWithRetry({
     for (let attempt = 0; attempt <= delays.length; attempt += 1) {
       const startedAtMs = Date.now();
       try {
-        const stream = await getAiClient().models.generateContentStream({
+        const stream = await getAiClient(apiKey).models.generateContentStream({
           model,
           contents,
           config: buildEffectiveConfig(config, controller.signal),
@@ -304,7 +386,7 @@ export async function generateContentStreamWithRetry({
         if (isRateLimitLlmError(err)) {
           if (mIdx < candidates.length - 1) {
             logger.warn(
-              { operation, fromModel: model, toModel: candidates[mIdx + 1], err: err.message },
+              { operation, keySource, fromModel: model, toModel: candidates[mIdx + 1], err: redactApiKeys(err.message) },
               "llm_stream_rate_limit_fallback"
             );
             break;
@@ -314,7 +396,7 @@ export async function generateContentStreamWithRetry({
         }
         if (attempt < delays.length) {
           logger.warn(
-            { operation, model, attempt, delayMs: delays[attempt], err: err.message },
+            { operation, keySource, model, attempt, delayMs: delays[attempt], err: redactApiKeys(err.message) },
             "llm_stream_retry"
           );
           try {
@@ -325,7 +407,7 @@ export async function generateContentStreamWithRetry({
           }
         } else if (mIdx < candidates.length - 1) {
           logger.warn(
-            { operation, fromModel: model, toModel: candidates[mIdx + 1], err: err.message },
+            { operation, keySource, fromModel: model, toModel: candidates[mIdx + 1], err: redactApiKeys(err.message) },
             "llm_stream_model_fallback"
           );
         }

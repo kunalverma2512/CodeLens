@@ -34,3 +34,18 @@ export const deleteGoal = async (goalId) => {
   const response = await api.delete(`/user/goals/${encodeURIComponent(goalId)}`);
   return response.data;
 };
+
+export const getAiKeyStatus = async () => {
+  const response = await api.get("/user/ai-key");
+  return response.data;
+};
+
+export const saveAiKey = async (apiKey) => {
+  const response = await api.put("/user/ai-key", { apiKey });
+  return response.data;
+};
+
+export const deleteAiKey = async () => {
+  const response = await api.delete("/user/ai-key");
+  return response.data;
+};

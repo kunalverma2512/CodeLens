@@ -21,7 +21,10 @@ import {
   generateContentWithRetry,
   generateContentStreamWithRetry,
   extractUsageMetrics,
+  isAuthLlmError,
+  isRateLimitLlmError,
 } from "./llmClient.js";
+import { decryptUserAiKey, redactApiKeys } from "../../utils/cryptoHelper.js";
 import {
   APEX_TOOL_DECLARATIONS,
   TOOL_STATUS_LABELS,
@@ -246,10 +249,52 @@ class AiService {
   }
 
   /**
+   * Resolves whether this user runs on their own encrypted Gemini key (BYOK)
+   * or the shared platform key. Never falls back silently when a saved BYOK key
+   * is invalid or fails decryption.
+   */
+  static async resolveUserAiCredentials(userId) {
+    let geminiConfig;
+    try {
+      geminiConfig = await AiRepository.findUserEncryptedAiKey(userId);
+    } catch {
+      return { apiKey: null, keySource: "platform" };
+    }
+
+    if (!geminiConfig?.encryptedApiKey && !geminiConfig?.status) {
+      return { apiKey: null, keySource: "platform" };
+    }
+
+    if (geminiConfig.status === "invalid") {
+      throw new ApiError(
+        400,
+        "Your saved Gemini API key is marked invalid. Update or remove it in Key Settings to continue.",
+        "BYOK_KEY_INVALID"
+      );
+    }
+
+    if (!geminiConfig.encryptedApiKey) {
+      return { apiKey: null, keySource: "platform" };
+    }
+
+    const decrypted = decryptUserAiKey(geminiConfig.encryptedApiKey, userId);
+    if (!decrypted) {
+      await AiRepository.markUserAiKeyInvalid(userId).catch(() => {});
+      throw new ApiError(
+        400,
+        "Your saved Gemini API key could not be decrypted. Update or remove it in Key Settings to continue.",
+        "BYOK_KEY_INVALID"
+      );
+    }
+
+    return { apiKey: decrypted, keySource: "byok" };
+  }
+
+  /**
    * Internal Gemini caller for the structured telemetry briefing.
    * Exposed as a named static method for clean unit testing without network calls.
    */
-  static async _generateTelemetryRaw(prompt) {
+  static async _generateTelemetryRaw(prompt, { apiKey = null, keySource = "platform" } = {}) {
     const { response } = await generateContentWithRetry({
       contents: prompt,
       config: {
@@ -259,6 +304,8 @@ class AiService {
         maxOutputTokens: 2048,
       },
       operation: "dashboard_summary",
+      apiKey,
+      keySource,
     });
     return response.text;
   }
@@ -378,7 +425,31 @@ class AiService {
           connectedPlatforms: effectivePlatforms,
         });
 
-        const rawOutput = await AiService._generateTelemetryRaw(prompt);
+        const credentials = await AiService.resolveUserAiCredentials(userId);
+        let rawOutput;
+        try {
+          rawOutput =
+            credentials.keySource === "byok"
+              ? await AiService._generateTelemetryRaw(prompt, credentials)
+              : await AiService._generateTelemetryRaw(prompt);
+        } catch (llmErr) {
+          if (credentials.keySource === "byok" && isAuthLlmError(llmErr)) {
+            await AiRepository.markUserAiKeyInvalid(userId).catch(() => {});
+            throw new ApiError(
+              400,
+              "Your saved Gemini API key was rejected by Google. Update or remove it in Key Settings.",
+              "BYOK_KEY_INVALID"
+            );
+          }
+          if (credentials.keySource === "byok" && isRateLimitLlmError(llmErr)) {
+            throw new ApiError(
+              429,
+              "Your personal Gemini API key hit Google's rate limit. Wait a minute and try again.",
+              "BYOK_QUOTA_EXCEEDED"
+            );
+          }
+          throw llmErr;
+        }
         const report = parseTelemetryReport(rawOutput);
         if (!report) {
           throw new ApiError(502, "Failed to synthesize telemetry report. Please try again.");
@@ -571,6 +642,7 @@ class AiService {
     let lastUsage = null;
     let toolCallsCount = 0;
     let started = false;
+    let keySource = "platform";
     const abortController = new AbortController();
     let fullAssistantReply = "";
 
@@ -596,6 +668,10 @@ class AiService {
           "This conversation has reached its maximum length. Please start a new conversation."
         );
       }
+
+      // Resolve per-user BYOK Gemini key before streaming (never falls back silently to platform key)
+      const credentials = await AiService.resolveUserAiCredentials(userId);
+      keySource = credentials.keySource;
 
       // Refresh stale or empty context before calling Gemini
       const contextRefreshed = await this.#refreshContextIfNeeded(conversation, userId);
@@ -638,6 +714,8 @@ class AiService {
           config: streamConfig,
           operation: "apex_chat",
           signal: abortController.signal,
+          apiKey: credentials.apiKey,
+          keySource: credentials.keySource,
         });
         activeModel = model;
 
@@ -792,9 +870,30 @@ class AiService {
       if (!started) {
         throw err;
       }
-      logger.error({ err, conversationId: safeId }, "APEX Gemini streaming error");
+      logger.error(
+        { err: redactApiKeys(err?.message || "unknown error"), conversationId: safeId, keySource },
+        "APEX Gemini streaming error"
+      );
       if (!abortController.signal.aborted) {
-        onEvent({ error: "APEX is temporarily unavailable. Please try again." });
+        if (keySource === "byok" && isAuthLlmError(err)) {
+          await AiRepository.markUserAiKeyInvalid(userId).catch(() => {});
+          onEvent({
+            error:
+              "Your saved Gemini API key was rejected by Google. Open Key Settings to update it or switch back to the shared key.",
+          });
+        } else if (keySource === "byok" && isRateLimitLlmError(err)) {
+          onEvent({
+            error:
+              "Your personal Gemini API key hit Google's rate limit. Please wait a minute and try again.",
+          });
+        } else if (keySource === "platform" && isRateLimitLlmError(err)) {
+          onEvent({
+            error:
+              "The shared Gemini key is temporarily busy. Try again shortly, or add your own free Gemini key in Key Settings for higher limits.",
+          });
+        } else {
+          onEvent({ error: "APEX is temporarily unavailable. Please try again." });
+        }
       }
       return { aborted: abortController.signal.aborted, error: true };
     } finally {
