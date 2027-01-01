@@ -72,6 +72,15 @@ const updateGoalSchema = z
     message: "Provide at least one goal field to update",
   });
 
+const saveAiKeySchema = z.object({
+  apiKey: z
+    .string({ error: "Gemini API key is required." })
+    .trim()
+    .min(20, "Gemini API key looks too short.")
+    .max(200, "Gemini API key looks too long.")
+    .regex(/^AIza[0-9A-Za-z_-]{16,}$/, "Enter a valid Google Gemini API key (starts with AIza)."),
+});
+
 const validateGoalIdParam = validateObjectIdParam("goalId", "goal ID");
 
 const validate = (schema) => validateBody(schema);
@@ -80,6 +89,7 @@ export {
   updateProfileSchema,
   createGoalSchema,
   updateGoalSchema,
+  saveAiKeySchema,
   validateGoalIdParam,
   validate,
 };

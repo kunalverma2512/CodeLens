@@ -12,11 +12,7 @@ export default function MainLayout({ children }) {
   return (
     <MotionConfig reducedMotion="user">
       <ReminderProvider>
-        <div
-          className={`min-h-screen flex flex-col font-sans ${
-            isApexWorkspace ? "bg-[#0B0D11] text-slate-50" : "bg-white text-[#111317]"
-          }`}
-        >
+        <div className="min-h-screen flex flex-col font-sans bg-white text-[#111317]">
           <Navbar />
           <main className="flex-1 w-full flex flex-col">
             {children}

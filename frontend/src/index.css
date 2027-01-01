@@ -149,13 +149,107 @@ h1, h2, h3, h4 {
   animation: cl-orbit-pulse 1.2s ease-in-out infinite;
 }
 
+/* ── BoardUI-inspired APEX Workspace motion & elevation primitives ─────────── */
+@property --apex-rim-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes apex-rim-orbit {
+  to {
+    --apex-rim-angle: 360deg;
+  }
+}
+
+@keyframes apex-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes apex-dot-wave {
+  0%, 100% {
+    opacity: 0.2;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+.apex-panel-shadow {
+  box-shadow:
+    0 1px 2px rgba(17, 19, 23, 0.03),
+    0 8px 24px -16px rgba(17, 19, 23, 0.08);
+}
+
+.apex-bubble-shadow {
+  box-shadow:
+    0 1px 2px rgba(17, 19, 23, 0.04),
+    0 4px 12px -6px rgba(17, 19, 23, 0.06);
+}
+
+.apex-composer-shadow {
+  box-shadow:
+    0 1px 3px rgba(17, 19, 23, 0.05),
+    0 10px 28px -12px rgba(17, 19, 23, 0.1);
+}
+
+.apex-shimmer-text {
+  background-image: linear-gradient(
+    90deg,
+    #52525b 0%,
+    #52525b 38%,
+    #111317 50%,
+    #52525b 62%,
+    #52525b 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: apex-shimmer 2.2s linear infinite;
+}
+
+.apex-dot-cell {
+  animation: apex-dot-wave 1.15s ease-in-out infinite;
+}
+
+.apex-rim-ring {
+  background: conic-gradient(
+    from var(--apex-rim-angle),
+    transparent 0deg,
+    transparent 215deg,
+    rgba(14, 165, 233, 0.45) 265deg,
+    rgba(99, 102, 241, 0.78) 310deg,
+    rgba(241, 90, 41, 0.85) 345deg,
+    transparent 360deg
+  );
+  animation: apex-rim-orbit 2.8s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
   .animate-lens-blink,
   .animate-cl-spin,
-  .animate-cl-pulse {
+  .animate-cl-pulse,
+  .apex-shimmer-text,
+  .apex-dot-cell,
+  .apex-rim-ring {
     animation: none;
+  }
+  .apex-shimmer-text {
+    color: #52525b;
+    background-image: none;
+  }
+  .apex-dot-cell {
+    opacity: 0.7;
   }
 }

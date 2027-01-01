@@ -12,7 +12,7 @@ import Session from "../models/Session.js";
 import ApiError from "../utils/ApiError.js";
 
 export const AUTH_USER_PROJECTION =
-  "_id name email role isVerified authProvider profile handles oauth.github.id oauth.github.username oauth.github.profileUrl security.tokenVersion";
+  "_id name email role isVerified authProvider profile handles oauth.github.id oauth.github.username oauth.github.profileUrl aiConfig.gemini.status security.tokenVersion";
 
 export const SESSION_ROTATION_GRACE_MS = 15_000;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;

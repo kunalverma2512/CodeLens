@@ -78,6 +78,37 @@ class UserController {
       next(error);
     }
   }
+
+  static async getAiKeyStatus(req, res, next) {
+    try {
+      const status = await UserService.getAiKeyStatus(req.user._id);
+      return res.status(200).json(ApiResponse.success("AI key status retrieved", status));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async saveAiKey(req, res, next) {
+    try {
+      const status = await UserService.saveAiKey(req.user._id, req.body.apiKey);
+      return res
+        .status(200)
+        .json(ApiResponse.success("Gemini API key verified and saved", status));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async deleteAiKey(req, res, next) {
+    try {
+      const status = await UserService.deleteAiKey(req.user._id);
+      return res
+        .status(200)
+        .json(ApiResponse.success("Removed custom key; reverted to shared key", status));
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export default UserController;

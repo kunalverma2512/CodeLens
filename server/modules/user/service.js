@@ -9,8 +9,26 @@ import Otp from "../../models/Otp.js";
 import UserRepository from "./repository.js";
 import ApiError from "../../utils/ApiError.js";
 import withTransaction from "../../utils/withTransaction.js";
+import { encryptUserAiKey, maskApiKey } from "../../utils/cryptoHelper.js";
+import { validateGeminiApiKey } from "../ai/llmClient.js";
 
 const MAX_GOALS_PER_USER = 20;
+const PLATFORM_LIMITS = { apexMessagesPerHour: 20, summaryRefreshesPerHour: 5 };
+const BYOK_LIMITS = { apexMessagesPerHour: 100, summaryRefreshesPerHour: 20 };
+
+const formatAiKeyStatus = (geminiConfig) => {
+  const hasCustomKey = Boolean(geminiConfig?.keyHint && geminiConfig?.status);
+  const isActiveByok = hasCustomKey && geminiConfig.status === "active";
+  return {
+    mode: isActiveByok ? "byok" : "platform",
+    hasCustomKey,
+    keyHint: hasCustomKey ? geminiConfig.keyHint : null,
+    status: hasCustomKey ? geminiConfig.status : null,
+    addedAt: hasCustomKey ? geminiConfig.addedAt || null : null,
+    lastValidatedAt: hasCustomKey ? geminiConfig.lastValidatedAt || null : null,
+    limits: isActiveByok ? BYOK_LIMITS : PLATFORM_LIMITS,
+  };
+};
 
 class UserService {
   static async getProfile(userId) {
@@ -153,6 +171,41 @@ class UserService {
       throw new ApiError(404, "Goal not found", "GOAL_NOT_FOUND");
     }
     return goals;
+  }
+
+  // ── Optional BYOK Gemini API Key ──────────────────────────────────────────
+
+  static async getAiKeyStatus(userId) {
+    const geminiConfig = await UserRepository.getAiKeyStatus(userId);
+    if (geminiConfig === undefined) {
+      throw new ApiError(404, "User not found", "USER_NOT_FOUND");
+    }
+    return formatAiKeyStatus(geminiConfig);
+  }
+
+  static async saveAiKey(userId, rawApiKey) {
+    const cleanKey = typeof rawApiKey === "string" ? rawApiKey.trim() : "";
+    await validateGeminiApiKey(cleanKey);
+
+    const encryptedApiKey = encryptUserAiKey(cleanKey, userId);
+    const keyHint = maskApiKey(cleanKey);
+    const saved = await UserRepository.saveAiKey(userId, {
+      encryptedApiKey,
+      keyHint,
+      now: new Date(),
+    });
+    if (!saved) {
+      throw new ApiError(404, "User not found", "USER_NOT_FOUND");
+    }
+    return formatAiKeyStatus(saved);
+  }
+
+  static async deleteAiKey(userId) {
+    const updated = await UserRepository.deleteAiKey(userId);
+    if (!updated) {
+      throw new ApiError(404, "User not found", "USER_NOT_FOUND");
+    }
+    return formatAiKeyStatus(null);
   }
 }
 
