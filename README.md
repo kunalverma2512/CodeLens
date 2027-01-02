@@ -1,1086 +1,829 @@
-# CodeLens — Unified Developer Telemetry Engine
+# CodeLens
 
-> **Stop guessing. Start growing.**  
-> CodeLens aggregates your GitHub, LeetCode, and Codeforces data into a single AI-powered command center that tells you exactly what to learn next.
+> **Unified developer telemetry and AI coaching built on your real engineering data.**  
+> CodeLens connects your **Codeforces** competitive programming history and **public GitHub** engineering output into a single Command Center, paired with **APEX** — a grounded Google Gemini coach that supports both shared platform access and optional Bring Your Own Key (BYOK).
+
+[![Version](https://img.shields.io/badge/version-v1.4.1-111317?style=flat-square)](./CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2563EB?style=flat-square)](./LICENSE)
+[![Quality Gate](https://github.com/kunalverma2512/CodeLens/actions/workflows/quality-gate.yml/badge.svg)](https://github.com/kunalverma2512/CodeLens/actions/workflows/quality-gate.yml)
+[![CodeQL](https://github.com/kunalverma2512/CodeLens/actions/workflows/codeql.yml/badge.svg)](https://github.com/kunalverma2512/CodeLens/actions/workflows/codeql.yml)
+[![Playwright Tests](https://github.com/kunalverma2512/CodeLens/actions/workflows/playwright.yml/badge.svg)](https://github.com/kunalverma2512/CodeLens/actions/workflows/playwright.yml)
+[![Lighthouse CI](https://github.com/kunalverma2512/CodeLens/actions/workflows/lighthouse.yml/badge.svg)](https://github.com/kunalverma2512/CodeLens/actions/workflows/lighthouse.yml)
+
+[Quick Start](#local-development-setup) · [Architecture](#system-architecture) · [API Reference](#api-reference) · [OpenAPI Spec](./server/docs/openapi.yaml) · [Changelog](./CHANGELOG.md) · [Contributing](./CONTRIBUTING.md)
 
 ---
 
 ## Table of Contents
 
-- [Overview](#overview)
-- [Problem Statement](#problem-statement)
+- [Overview & Vision](#overview--vision)
+  - [Why CodeLens Exists](#why-codelens-exists)
+  - [Core Telemetry Loop](#core-telemetry-loop)
+- [Key Features](#key-features)
+  - [Authentication & Session Security](#authentication--session-security)
+  - [Command Center & Reality Briefing](#command-center--reality-briefing)
+  - [Codeforces Intelligence](#codeforces-intelligence)
+  - [GitHub Intelligence](#github-intelligence)
+  - [APEX AI Workspace](#apex-ai-workspace)
+  - [Contests & Email Reminders](#contests--email-reminders)
+  - [Personal Goals & Account Center](#personal-goals--account-center)
+  - [Platform Pages & Discovery](#platform-pages--discovery)
 - [Tech Stack](#tech-stack)
-- [Features](#features)
-- [Project Architecture](#project-architecture)
-  - [Directory Structure](#directory-structure)
+  - [Frontend Stack](#frontend-stack)
+  - [Backend Stack](#backend-stack)
+  - [AI & Security Stack](#ai--security-stack)
+  - [Testing & Quality Tooling](#testing--quality-tooling)
+- [System Architecture](#system-architecture)
+  - [High-Level Architecture Diagram](#high-level-architecture-diagram)
+  - [Repository Layout](#repository-layout)
   - [Frontend Architecture](#frontend-architecture)
   - [Backend Architecture](#backend-architecture)
+- [Security & Privacy Design](#security--privacy-design)
+  - [Authentication & CSRF](#authentication--csrf)
+  - [Encryption at Rest](#encryption-at-rest)
+  - [GitHub OAuth Scope Policy](#github-oauth-scope-policy)
+  - [Injection, Quota & Rate-Limit Defense](#injection-quota--rate-limit-defense)
+- [Applied AI Architecture (APEX)](#applied-ai-architecture-apex)
+  - [LLM Routing & Quota Protection](#llm-routing--quota-protection)
+  - [Conversation Memory Model](#conversation-memory-model)
+  - [Grounding Tools & Briefing Pipeline](#grounding-tools--briefing-pipeline)
+- [Database Schema & Indexes](#database-schema--indexes)
+  - [Mongoose Collections Reference](#mongoose-collections-reference)
+  - [Maintenance & Migration Scripts](#maintenance--migration-scripts)
 - [API Reference](#api-reference)
-  - [Auth Endpoints](#auth-endpoints)
-  - [User Endpoints](#user-endpoints)
-- [Database Schema](#database-schema)
-- [Frontend Pages & Components](#frontend-pages--components)
-  - [Pages](#pages)
-  - [Components](#components)
-  - [Services](#services)
-  - [Context & State Management](#context--state-management)
-- [Backend Modules](#backend-modules)
-  - [Auth Module](#auth-module)
-  - [User Module](#user-module)
-  - [AI Module (APEX AI)](#ai-module-apex-ai)
-  - [Codeforces Module](#codeforces-module)
-  - [GitHub Module](#github-module)
-  - [CP Module](#cp-module)
-  - [Tasks Module](#tasks-module)
-- [Middleware & Utilities](#middleware--utilities)
-- [Email Service](#email-service)
+  - [Health, Readiness & Internal Jobs](#health-readiness--internal-jobs)
+  - [Auth & Session Endpoints](#auth--session-endpoints)
+  - [User, Goals & BYOK Endpoints](#user-goals--byok-endpoints)
+  - [Codeforces Endpoints](#codeforces-endpoints)
+  - [GitHub Endpoints](#github-endpoints)
+  - [Contests & Reminders Endpoints](#contests--reminders-endpoints)
+  - [APEX AI & Briefing Endpoints](#apex-ai--briefing-endpoints)
+  - [OpenAPI 3.0.3 Specification](#openapi-303-specification)
+- [Background Jobs, Redis & Email](#background-jobs-redis--email)
+  - [Fail-Open Redis Layer](#fail-open-redis-layer)
+  - [Contest Sync & Reminder Dispatch](#contest-sync--reminder-dispatch)
+  - [Transactional Email Service](#transactional-email-service)
 - [Environment Variables](#environment-variables)
-- [Getting Started](#getting-started)
+  - [Required Backend Variables](#required-backend-variables)
+  - [Optional Security, AI, Redis & Cron Variables](#optional-security-ai-redis--cron-variables)
+  - [Frontend Variables](#frontend-variables)
+- [Local Development Setup](#local-development-setup)
   - [Prerequisites](#prerequisites)
-  - [Backend Setup](#backend-setup)
-  - [Frontend Setup](#frontend-setup)
+  - [Step-by-Step Installation](#step-by-step-installation)
+  - [Verifying Local Health](#verifying-local-health)
+- [Testing, Quality Gates & CI/CD](#testing-quality-gates--cicd)
+  - [Running Tests Locally](#running-tests-locally)
+  - [Automated GitHub Actions](#automated-github-actions)
+- [Deployment Guide](#deployment-guide)
+  - [Frontend Deployment (Vercel)](#frontend-deployment-vercel)
+  - [Backend Deployment (Render)](#backend-deployment-render)
+  - [Free-Tier Cron Setup](#free-tier-cron-setup)
 - [Design System](#design-system)
-- [Contributing](#contributing)
-- [License](#license)
+  - [Visual Philosophy & Palette](#visual-philosophy--palette)
+  - [Interactive Canvas Plates](#interactive-canvas-plates)
+- [Contributing, Changelog & License](#contributing-changelog--license)
+  - [Open-Source Workflow](#open-source-workflow)
+  - [License](#license)
 
 ---
 
-## Overview
+## Overview & Vision
 
-CodeLens is a full-stack MERN (MongoDB, Express, React, Node.js) application that solves developer skill fragmentation. It unifies a developer's technical footprint across GitHub, LeetCode, and Codeforces into a single dashboard and uses Google Gemini AI to synthesize an actionable, personalized learning roadmap.
+### Why CodeLens Exists
 
-The platform operates through three core phases:
-1. **Aggregation** — Normalizes streaming APIs from GitHub, LeetCode, and Codeforces into a unified telemetry profile.
-2. **AI Synthesis** — Passes the normalized data to Google Gemini, which acts as a Staff Engineer cross-referencing algorithmic bottlenecks with commit history.
-3. **Actionable Output** — Generates a dynamic, milestone-based roadmap pinpointing the exact sequence of topics to master.
+A developer's growth signal is split across platforms that never talk to each other:
+
+- **Codeforces** tracks algorithmic speed, rating progression, verdict patterns, and contest consistency.
+- **GitHub** reflects shipped public repositories, language usage, pull requests, issues, and sustained commit activity.
+
+Reading those numbers separately makes it easy to over-practice strengths, miss rusty problem-solving topics, or confuse commit volume with real progress. CodeLens brings both streams into one honest workspace and pairs them with an AI advisor that cites your synced records instead of guessing.
+
+### Core Telemetry Loop
+
+#### 1. Ingestion & Sync
+CodeLens links your Codeforces handle (via ownership verification) and your GitHub account (via read-only public OAuth). Data syncs incrementally into MongoDB so repeated visits stay fast and external API quotas are respected.
+
+#### 2. Telemetry Synthesis
+`server/utils/apexContextCompiler.js` compiles your verified Codeforces stats, public GitHub metrics, upcoming contests, and active goals into a structured telemetry snapshot. That snapshot powers both the **Command Center Reality Briefing** and **APEX AI**.
+
+#### 3. Grounded Coaching (APEX AI)
+Inside the APEX workspace, Google Gemini answers questions using your actual telemetry snapshot, multi-turn conversation memory, and read-only grounding tools that can inspect your public repository tree, READMEs, recent commits, and filtered Codeforces submissions on demand.
 
 ---
 
-## Problem Statement
+## Key Features
 
-The typical developer's technical growth is fragmented:
-- **GitHub** tracks code velocity, architectural complexity, and OSS collaboration.
-- **LeetCode** evaluates algorithmic prowess and data structure fluency.
-- **Codeforces** measures competitive agility and mathematical optimization.
+### Authentication & Session Security
+- **Email Registration & Login** with 6-digit OTP verification (10-minute TTL, bcrypt-hashed storage, resend cooldown) sent via the Brevo REST API.
+- **Forgot & Reset Password** flow with uniform responses to avoid account enumeration.
+- **HttpOnly Cookie Sessions** — access token (`15m`) and refresh token (`30d`) stored exclusively in HttpOnly cookies, never in `localStorage`.
+- **Multi-Device Session Management** — per-device `Session` records with refresh token rotation, a 15-second multi-tab grace window, and UI controls to inspect or revoke individual devices or all sessions at once.
+- **Double-Submit CSRF Protection** via `csrf-csrf` (`x-csrf-token` header + signed cookie), bootstrapped and retried automatically by the frontend Axios and SSE clients.
+- **GitHub OAuth 2.0** for sign-in, signup, and linking to an existing local account using read-only public scopes (`read:user user:email`).
 
-Existing tools are single-dimensional and leave developers with:
-- **Directional Paralysis** — "What do I learn next?"
-- **Inefficient Skill Building** — Wasting time on mastered concepts while ignoring critical weaknesses.
-- **Imposter Syndrome** — Inability to accurately gauge capability against the broader engineering landscape.
+### Command Center & Reality Briefing
+- **Structured AI Dossier** (`GET /api/ai/dashboard-summary`) cached for **24 hours** in MongoDB (`User.dashboardSummary`) and automatically invalidated via a deterministic `dataSignature` whenever you link, disconnect, or re-sync Codeforces or GitHub.
+- **Zero-Waste Unlinked Onboarding** — new accounts without connected Codeforces or GitHub accounts receive an `unlinked` onboarding state with **0 Gemini API calls**.
+- **Rate-Limited Manual Refresh** (`POST /api/ai/dashboard-summary/refresh`): `5/hr` on the shared platform key, `20/hr` when using your own verified BYOK Gemini key.
+- **Single-Flight + Redis Locking** prevents duplicate Gemini billing when multiple tabs request a briefing simultaneously.
 
-**CodeLens stops the guesswork. It dictates the optimal path to engineering supremacy.**
+### Codeforces Intelligence
+- **Ownership Verification** via the Codeforces surname-challenge flow (`/api/codeforces/connect` → `/api/codeforces/verify`).
+- **Incremental Submission Sync** stores profiles, rating history, and submissions in MongoDB using cursor-based incremental fetches.
+- **Deep Analytics** (`/api/codeforces/analytics`): rating trajectory, verdict and difficulty breakdowns, tag decay scores (highlighting topics you solved before but have not practiced recently), consistency patterns, and contest-vs-practice splits.
+- **Paginated Submissions** (`GET /api/codeforces/submissions`) with optional `verdict`, `tag`, `page`, and `limit` filters (retains legacy `count` alias).
+
+### GitHub Intelligence
+- **Public Repository Analytics** — stars, forks, languages, recent updates, and paginated repository listing (`GET /api/github/repos`).
+- **Contribution & Activity Tracking** — 52-week contribution calendar, recent public events, and live engineering scores.
+- **Cached Dashboard** (6-hour cache TTL) with manual force-sync (`POST /api/github/sync`, limited to 1 sync per 15 minutes).
+- **Explicit Public-Scope Clarity** — briefings and UI clearly state that REST repository/PR/issue metrics reflect public repositories only (while 52-week GraphQL contribution totals may include anonymized private activity), preventing misleading "0% merge rate" interpretations.
+
+### APEX AI Workspace
+
+#### BoardUI-Inspired Chat Interface
+- Light floating workspace layout (`/apex-ai/workspace`) with crisp `0px` architectural outer frames and a sculpted pill composer capsule.
+- **Collapsible Sidebar** (`268px` ↔ `64px` icon rail on desktop, slide-over drawer on mobile) with Pinned/Recent conversation groups, hover pin and inline confirm-delete actions, and live BYOK key status button.
+- **`⌘K` / `Ctrl+K` Command Palette** to search conversations, trigger starter prompts, start new threads, or open API key settings from the keyboard.
+- **Reading-Safe `PrismaticLensPlate`** — custom HTML5 Canvas optical Fresnel rings, orbiting spectral nodes, and corner prism caustics behind the empty stage that smoothly cross-fade out during active reading.
+- **Dynamic Time-Aware Greetings** (`apexGreetings.js`) — morning, afternoon, evening, early-morning, and late-session greetings personalized with your first name and a compact live session clock (`HH:MM · PERIOD`).
+- **Docked Starter Prompts** — four quick-start chips sit quietly above the composer on the empty stage and disappear once a thread begins (always available via the Quick Prompts popover and `⌘K`).
+- **Live Feedback** — `AgentThinking` dot-matrix wave with tool status labels and elapsed timer, plus `ComposerLoader` iridescent rim arc around the composer while generating.
+- **Mobile-Ready Composer** — single-line non-wrapping placeholder, locked single-row empty height (no ghost scroll), clean auto-growth up to `148px`, and responsive status strip copy.
+
+#### Context Memory & Grounding Tools
+- **Short-Term Memory:** last **20 messages** verbatim (`GEMINI_HISTORY_LIMIT = 20`) sent directly in Gemini's multi-turn `contents` array.
+- **Long-Term Thread Memory:** older messages beyond 20 are deterministically compacted into `rollingSummary` in MongoDB (no extra Gemini call) and injected into `<conversation_memory>`.
+- **Auto-Refreshing Telemetry Snapshot:** compiled from MongoDB and refreshed when older than 6 hours or after any profile/Codeforces/GitHub sync.
+- **4 Read-Only Grounding Tools:** `get_github_repo_tree`, `get_github_repo_readme`, `get_github_recent_commits`, and `get_codeforces_submissions`.
+- **Same Memory for Default & BYOK:** switching between the shared key and a personal key preserves 100% of conversation memory, context, tools, and dashboard caching.
+
+#### Optional BYOK (Bring Your Own Key)
+- Add, verify, or remove your own Google Gemini API key from either the APEX Key Settings modal or Account Center.
+- Keys are checked live with a 1-token Google Gemini ping before saving and encrypted at rest using **AES-256-GCM bound to your `userId` via AAD** (`enc:ai:v1:`).
+- Unlocks higher hourly limits: **100 APEX messages/hr** (vs `20/hr` shared) and **20 briefing refreshes/hr** (vs `5/hr` shared).
+- Strict failure isolation: invalid (`401`/`403`) or rate-limited (`429`) personal keys report errors directly and **never** fall back silently to the shared platform key.
+
+### Contests & Email Reminders
+- **Upcoming Codeforces Contests** (`GET /api/contests/codeforces/upcoming`), synced via `server/jobs/contestSync.js` and cached for 5 minutes in Redis when configured.
+- **Per-User Reminder Subscriptions** synced across browser tabs via `ReminderContext` and `BroadcastChannel` (`reminderBroadcast.js`).
+- **Automated Email Alerts** dispatched via Brevo through `server/jobs/contestReminderJob.js`, triggerable externally by `cron-job.org` on free-tier hosting via `POST /api/internal/jobs/contest-reminders`.
+
+### Personal Goals & Account Center
+- **Goals CRUD** (`GET/POST/PATCH/DELETE /api/user/goals`): track up to **20** personal `cp`, `dev`, or `general` goals with target, progress, and optional deadlines.
+- **Account Center** (`/account-center`): update profile details, manage connected Codeforces/GitHub integrations, inspect and revoke active device sessions, manage your optional BYOK Gemini key, or delete your account.
+
+### Platform Pages & Discovery
+- Dedicated routes for Landing (`/`), Explore (`/explore`), AlgoVerse (`/algoverse`), Practice (`/practice`), Contest Hubs (Codeforces, LeetCode, CodeChef, AtCoder), Integration Guides (`/codeforces-integration`, `/github-integration`), About (`/about`), FAQ (`/faq`), Bug Reports (`/bug-reports`), Contact (`/contact`), Terms (`/terms`), and Privacy (`/privacy`).
 
 ---
 
 ## Tech Stack
 
-### Frontend
+### Frontend Stack
+
 | Technology | Version | Purpose |
 |---|---|---|
-| React | ^19.2.4 | UI framework |
-| React Router DOM | ^7.13.2 | Client-side routing |
-| Tailwind CSS | ^4.2.2 | Utility-first styling |
-| Axios | ^1.14.0 | HTTP client |
-| Vite | ^8.0.1 | Build tool & dev server |
-| ESLint | ^9.39.4 | Code linting |
+| React | `^19.2.4` | UI framework |
+| Vite | `^8.0.14` | Dev server & production bundler |
+| Tailwind CSS | `^4.2.2` | Utility-first styling |
+| `@tailwindcss/typography` | `^0.5.19` | Markdown prose styling inside APEX |
+| React Router DOM | `^7.13.2` | Client-side routing with lazy-loaded pages |
+| Framer Motion | `^12.40.0` | Transitions and micro-interactions |
+| Recharts | `^3.8.1` | Rating trajectories and analytics charts |
+| Lucide React | `^1.17.0` | Icon system |
+| Axios | `^1.16.1` | HTTP client with cookie, CSRF, and refresh interceptors |
+| React Markdown | `^10.1.0` | Assistant markdown & code-block rendering |
 
-### Backend
+### Backend Stack
+
 | Technology | Version | Purpose |
 |---|---|---|
-| Node.js (ESM) | v20+ | Runtime |
-| Express | ^5.2.1 | Web framework |
-| MongoDB / Mongoose | ^9.3.3 | Database & ODM |
-| JSON Web Token (JWT) | ^9.0.3 | Access & refresh token auth |
-| bcryptjs | ^3.0.3 | Password & OTP hashing |
-| axios | ^1.14.0 | Brevo API calls & GitHub OAuth |
-| Zod | ^4.3.6 | Request validation |
-| @google/generative-ai | ^0.24.1 | Google Gemini AI (APEX AI) |
-| dotenv | ^17.3.1 | Environment management |
-| cors | ^2.8.6 | Cross-origin resource sharing |
-| express-rate-limit | — | Multi-layer rate limiting |
+| Node.js (ESM) | `v20+` (CI: `v24`) | Runtime environment |
+| Express | `^5.2.1` | HTTP framework & middleware pipeline |
+| MongoDB / Mongoose | `^9.3.3` | Primary database & ODM |
+| `ioredis` | `^6.2.0` | Optional fail-open Upstash/Redis client |
+| `rate-limit-redis` | `^6.0.2` | Distributed rate-limit store backed by Redis |
+| `express-rate-limit` | `^8.5.2` | Multi-layer IP and per-user rate limiting |
+| Zod | `^4.3.6` | Request body, param, and query validation |
+| Pino | `^10.4.0` | Structured JSON logging with request IDs |
+| `node-cron` | `^3.0.3` | Optional in-process contest sync / reminder scheduling |
+| `axios` | `^1.14.0` | Brevo REST API, GitHub API, and Codeforces API calls |
+| `dotenv` | `^17.3.1` | Environment variable loading |
 
-> **Email:** CodeLens uses the [Brevo Transactional Email API](https://www.brevo.com/) — no SMTP, no Nodemailer. Pure HTTPS POST via axios. See [Email Service](#email-service) for setup.
+### AI & Security Stack
+
+| Technology | Version | Purpose |
+|---|---|---|
+| `@google/genai` | `^1.48.0` | Google Gemini SDK (`gemini-2.5-flash` + `gemini-2.5-flash-lite`) |
+| `csrf-csrf` | `^4.1.0` | Double-submit cookie CSRF protection |
+| `helmet` | `^9.0.0` | Secure HTTP response headers |
+| `bcryptjs` | `^3.0.3` | Password and OTP hashing |
+| `jsonwebtoken` | `^9.0.3` | Access, refresh, and OAuth state JWT signing |
+| `cors` | `^2.8.6` | Strict origin allow-list with `credentials: true` |
+| `cookie-parser` | `^1.4.7` | HttpOnly cookie parsing |
+| Node `crypto` | built-in | AES-256-GCM encryption (+ AAD), SHA-256 digests, timing-safe secret checks |
+
+### Testing & Quality Tooling
+
+| Technology | Version | Purpose |
+|---|---|---|
+| `node:test` + `c8` | built-in / `^12.0.0` | Backend unit, integration, security, and eval tests + coverage |
+| Vitest + Testing Library | `^4.1.10` / `^16.3.2` | Frontend unit and component tests |
+| `@vitest/coverage-v8` | `^4.1.10` | Frontend V8 coverage reports |
+| Playwright | `^1.62.0` | Cross-browser E2E tests (Chromium, Firefox, WebKit) |
+| Lighthouse CI | `lighthouserc.js` | Performance, Accessibility, Best Practices, and SEO gates (`>= 0.7`) |
+| ESLint | `^9.39.4` (FE) / `^10.8.0` (BE) | Static linting across both apps |
+| CodeQL & Codecov | GitHub Actions | Static security scanning and coverage reporting |
 
 ---
 
-## Features
+## System Architecture
 
-### ✅ Implemented
-- **User Registration** with email OTP verification (6-digit, 10-min TTL)
-- **User Login** with JWT access token (15 min) + refresh token (30 days)
-- **GitHub OAuth 2.0** — login, signup, and connect-to-existing-account flows
-- **Forgot Password** via OTP email flow
-- **Password Reset** with OTP verification
-- **OTP Resend** with 60-second cooldown
-- **Token Refresh** — silent access token renewal via refresh token in HttpOnly cookie
-- **Logout** — server-side refresh token revocation
-- **Protected Routes** — client-side route guards (`ProtectedRoute` / `PublicRoute`)
-- **Persistent Sessions** — token stored in `localStorage`, re-validated on app load
-- **5-Layer Rate Limiting** — global, auth, OTP, API, and per-user limits
-- **Responsive Navbar** — mobile hamburger menu + desktop navigation
-- **User Profile** management (get, update, delete)
-- **Codeforces Integration** — rating history, submission sync, problem stats
-- **GitHub Intelligence** — repository data, contribution graph via REST + GraphQL APIs
-- **APEX AI** — Google Gemini-powered AI chat with SSE streaming, 20 msg/hr per-user rate limit, context compiled from real platform data
-- **Dashboard** — Executive summary with aggregated stats from all connected platforms
-- **Explore Page** — 14-section informational landing showcasing platform features
-- **FAQ Page** — 13 categorized FAQ sections
-- **Contact Page** — User contact and feedback form
-- **About Page** — Project and team information
-- **Bug Reports Page** — Structured bug reporting interface
-- **Global Error Handling** — centralized middleware for all error types
-- **Input Validation** — Zod schemas for all API endpoints
-- **Structured Email Templates** — styled HTML emails for OTP verification and password reset, sent via Brevo API
+### High-Level Architecture Diagram
 
-### 🚧 In Progress / Scaffolded
-- **CP Module** — LeetCode data aggregation (Codeforces done, LeetCode pending)
-- **Tasks Module** — Personalized AI-generated task and challenge tracking
-
----
-
-## Project Architecture
-
-### Directory Structure
-
+```text
+  ┌──────────────────────────┐
+  │   Browser (React 19 SPA) │
+  │   Hosted on Vercel       │
+  │   HttpOnly Cookies +     │
+  │   X-CSRF-Token + SSE     │
+  └────────────┬─────────────┘
+               │ HTTPS (withCredentials)
+               ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │          Express 5 API Server (Render, Node ESM)         │
+  │  helmet → cors → requestId/pino → 32kb json → NoSQL      │
+  │  guard → globalLimiter → cron endpoint → cookieParser →  │
+  │  apiLimiter → csrfProtection → authMiddleware → modules  │
+  └───┬──────────┬──────────┬──────────┬──────────┬──────────┘
+      │          │          │          │          │
+      ▼          ▼          ▼          ▼          ▼
+  ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌──────────────┐
+  │MongoDB │ │Upstash │ │Google  │ │GitHub  │ │Codeforces &  │
+  │ Atlas  │ │ Redis  │ │Gemini  │ │REST +  │ │Brevo REST    │
+  │(Source │ │(Opt.   │ │(Shared │ │GraphQL │ │API (+ cron-  │
+  │of truth) │cache & │ │or BYOK)│ │(Public │ │job.org ping) │
+  └────────┘ │locks)  │ └────────┘ │scope)  │ └──────────────┘
+             └────────┘            └────────┘
 ```
+
+### Repository Layout
+
+```text
 CodeLens/
-├── frontend/                        # React + Vite + Tailwind CSS
-│   ├── public/                      # Static assets
+├── .github/workflows/           # 7 GitHub Actions workflows (Quality Gate, CodeQL, E2E, Lighthouse, Release Please, etc.)
+├── frontend/                    # Active React 19 + Vite 8 + Tailwind v4 SPA
+│   ├── public/                  # Static icons, logos, manifest assets
 │   ├── src/
-│   │   ├── assets/                  # Images and SVGs
 │   │   ├── components/
-│   │   │   ├── about/               # About page components
-│   │   │   │   └── AboutCarousel.jsx
-│   │   │   ├── auth/                # Authentication components
-│   │   │   │   └── ForgotPassword.jsx
-│   │   │   ├── codeforces/          # Codeforces specific components
-│   │   │   │   ├── ConnectBanner.jsx
-│   │   │   │   └── VerifyModal.jsx
-│   │   │   ├── dashboard/           # Dashboard widgets
-│   │   │   │   └── DashboardExecutiveSummary.jsx
-│   │   │   ├── explore/             # Explore page sections (14 components)
-│   │   │   ├── faq/                 # FAQ accordion components (13 categories)
-│   │   │   ├── github/              # GitHub data visualization
-│   │   │   │   └── GitHubComponents.jsx
-│   │   │   ├── shared/              # Reusable application shell
-│   │   │   │   ├── Footer.jsx
-│   │   │   │   ├── Navbar.jsx
-│   │   │   │   ├── ProtectedRoute.jsx
-│   │   │   │   ├── PublicRoute.jsx
-│   │   │   │   └── loaders/
-│   │   │   │       ├── LoaderAlt.jsx
-│   │   │   │       ├── LoaderPrimary.jsx
-│   │   │   │       └── LoaderSwitcher.jsx
-│   │   │   └── ui/                  # Generic UI components
-│   │   │       └── Hero.jsx
-│   │   ├── context/
-│   │   │   └── AuthContext.jsx      # Global auth state (React Context)
-│   │   ├── data/
-│   │   │   └── faqs/                # FAQ data (13 category files)
-│   │   ├── hooks/
-│   │   │   ├── useCodeforces.js     # Codeforces data hook
-│   │   │   └── useDebounce.js       # Debounce utility hook
-│   │   ├── layouts/
-│   │   │   └── MainLayout.jsx       # Navbar + Footer wrapper
-│   │   ├── pages/                   # Application routes (24 pages)
-│   │   │   ├── AboutCodeLensPage.jsx
-│   │   │   ├── AccountCenterPage.jsx
-│   │   │   ├── AlgoVersePage.jsx
-│   │   │   ├── ApexAIPage.jsx
-│   │   │   ├── ApexWorkspacePage.jsx
-│   │   │   ├── BugReportsPage.jsx
-│   │   │   ├── CodeforcesPage.jsx
-│   │   │   ├── Contact.jsx
-│   │   │   ├── ContestAtCoderPage.jsx
-│   │   │   ├── ContestCodeChefPage.jsx
-│   │   │   ├── ContestCodeforcesPage.jsx
-│   │   │   ├── ContestLeetCodePage.jsx
-│   │   │   ├── DashboardPage.jsx
-│   │   │   ├── ExplorePage.jsx
-│   │   │   ├── FAQPage.jsx
-│   │   │   ├── GitHubCallbackPage.jsx
-│   │   │   ├── GitHubIntelligencePage.jsx
-│   │   │   ├── LandingPage.jsx
-│   │   │   ├── LoginPage.jsx
-│   │   │   ├── NotFoundPage.jsx
-│   │   │   ├── PracticePage.jsx
-│   │   │   ├── PrivacyPage.jsx
-│   │   │   ├── SignupPage.jsx
-│   │   │   └── TermsPage.jsx
-│   │   ├── services/
-│   │   │   ├── api.js               # Axios instance with interceptors
-│   │   │   ├── aiService.js         # AI/Gemini API calls
-│   │   │   ├── apexService.js       # APEX AI chat service
-│   │   │   ├── authService.js       # Auth API calls
-│   │   │   ├── codeforcesService.js # Codeforces API calls
-│   │   │   ├── githubService.js     # GitHub API calls
-│   │   │   └── userService.js       # User profile API calls
-│   │   ├── App.jsx                  # Root component + routing
-│   │   ├── index.css                # Global styles
-│   │   └── main.jsx                 # React DOM entry point
-│   ├── index.html
-│   ├── package.json
-│   └── vite.config.js
-│
-└── server/                          # Node.js + Express (ESM)
-    ├── config/
-    │   ├── db.js                    # MongoDB connection
-    │   ├── env.js                   # Startup environment variable validation
-    │   ├── gemini.js                # Google Gemini AI client
-    │   └── nvidia.js                # NVIDIA NIM AI client (optional)
-    ├── middlewares/
-    │   ├── authMiddleware.js        # JWT access token verification
-    │   ├── errorHandler.js          # Global error handler (4-arg Express)
-    │   └── rateLimiter.js           # Multi-layer rate limiting
-    ├── models/
-    │   ├── ApexConversation.js      # APEX AI conversation history
-    │   ├── CodeforcesProfile.js     # Codeforces user profile
-    │   ├── CodeforcesRatingHistory.js # Rating history over time
-    │   ├── CodeforcesSubmission.js  # Submission records
-    │   ├── GithubData.js            # GitHub telemetry data
-    │   ├── Otp.js                   # OTP schema (10-min TTL index)
-    │   └── User.js                  # User schema (full telemetry model)
-    ├── modules/
-    │   ├── ai/                      # APEX AI module (Gemini SSE streaming)
-    │   │   ├── controller.js
-    │   │   ├── repository.js
-    │   │   ├── routes.js
-    │   │   ├── service.js
-    │   │   └── validation.js
-    │   ├── auth/                    # Authentication module (email + GitHub OAuth)
-    │   │   ├── controller.js
-    │   │   ├── repository.js
-    │   │   ├── routes.js
-    │   │   ├── service.js
-    │   │   └── validation.js
-    │   ├── codeforces/              # Codeforces data sync module
-    │   │   ├── controller.js
-    │   │   ├── repository.js
-    │   │   ├── routes.js
-    │   │   ├── service.js
-    │   │   └── validation.js
-    │   ├── cp/                      # Competitive programming module (scaffolded)
-    │   ├── github/                  # GitHub telemetry module
-    │   │   ├── controller.js
-    │   │   ├── repository.js
-    │   │   ├── routes.js
-    │   │   ├── service.js
-    │   │   └── validation.js
-    │   ├── tasks/                   # Task tracking module (scaffolded)
-    │   └── user/                    # User profile module
-    │       ├── controller.js
-    │       ├── repository.js
-    │       ├── routes.js
-    │       ├── service.js
-    │       └── validation.js
-    ├── utils/
-    │   ├── ApiError.js              # Custom error class
-    │   ├── ApiResponse.js           # Standardized response factory
-    │   ├── codeforcesApi.js         # Codeforces public API wrapper
-    │   ├── emailService.js          # Brevo API email (OTP templates)
-    │   ├── otpHelper.js             # 6-digit OTP generator
-    │   └── tokenHelper.js           # JWT sign & verify utilities
-    ├── app.js                       # Express app config (CORS, routes, middleware)
-    ├── server.js                    # Entry point (DB connect + HTTP listen)
-    └── package.json
+│   │   │   ├── about/           # About page carousel
+│   │   │   ├── apex/            # Sidebar, Composer, MessageItem, CommandPalette, ApiKeyModal, AgentThinking, ComposerLoader, apexGreetings
+│   │   │   ├── auth/            # ForgotPassword flow
+│   │   │   ├── codeforces/      # ConnectBanner, VerifyModal
+│   │   │   ├── CodeforcesIntegrationSections/
+│   │   │   ├── contests/        # ContestCountdown, ContestPlatformBar, ContestReminderBell, UpcomingContestsList
+│   │   │   ├── dashboard/       # DashboardExecutiveSummary, ConnectBanner, UpcomingContestsWidget
+│   │   │   ├── explore/         # Explore showcase sections
+│   │   │   ├── faq/             # FAQ accordion components
+│   │   │   ├── github/          # GitHub analytics widgets
+│   │   │   ├── GitHubIntegrationSections/
+│   │   │   ├── illustrations/   # Brand SVG artwork (LensCompanion)
+│   │   │   ├── landing/         # HeroTelemetryDemo, ArsenalBento, FragmentationSection, DayInLifeSection, ClosingCtaSection
+│   │   │   ├── plates/          # Generative HTML5 Canvas plates (PrismaticLensPlate, DitherMistPlate, OpticalRayPlate, etc.)
+│   │   │   ├── shared/          # Navbar, Footer, ProtectedRoute, PublicRoute, loaders
+│   │   │   └── ui/              # Primitives, ComingSoonModal, ScrollToTop, plateStyles
+│   │   ├── context/             # AuthContext.jsx, ReminderContext.jsx
+│   │   ├── data/                # FAQ category content
+│   │   ├── hooks/               # useCodeforces.js, useContests.js, useDebounce.js
+│   │   ├── layouts/             # MainLayout.jsx
+│   │   ├── pages/               # 26 route pages
+│   │   ├── services/            # api.js, aiService.js, apexService.js, authService.js, codeforcesService.js, contestService.js, githubService.js, userService.js
+│   │   ├── test/                # Vitest setup
+│   │   └── utils/               # authErrorMessages.js, reminderBroadcast.js
+│   ├── vercel.json              # Vercel build & SPA rewrite config
+│   ├── vite.config.js           # Vite + Vitest coverage config
+│   └── package.json
+├── server/                      # Active Node.js ESM + Express 5 API
+│   ├── config/                  # db.js, env.js, redis.js
+│   ├── docs/openapi.yaml        # OpenAPI 3.0.3 API specification
+│   ├── jobs/                    # contestSync.js, contestReminderJob.js, README.md
+│   ├── middlewares/             # authMiddleware.js, csrfProtection.js, errorHandler.js, rateLimiter.js, validate.js
+│   ├── models/                  # 11 Mongoose models
+│   ├── modules/                 # 6 feature modules (ai, auth, codeforces, contests, github, user)
+│   ├── scripts/                 # Maintenance & migration scripts
+│   ├── tests/                   # Integration, security hardening, phase B–E, and APEX eval suites
+│   ├── utils/                   # ApiError, ApiResponse, apexContextCompiler, codeforcesApi, cryptoHelper, emailService, logger, otpHelper, tokenHelper, withTransaction
+│   ├── app.js                   # Express app & middleware pipeline
+│   ├── server.js                # Process entrypoint (DB connect + listen + scheduler)
+│   ├── server-deploying.md      # Render deployment checklist
+│   ├── .env.example             # Documented environment template
+│   └── package.json
+├── tests/                       # Playwright E2E specs (smoke.spec.js, auth.spec.js)
+├── codecov.yml                  # Optional split backend/frontend coverage configuration (if present)
+├── lighthouserc.js              # Lighthouse CI score assertions
+├── playwright.config.js         # Multi-browser Playwright config
+├── CHANGELOG.md                 # Automated Release Please changelog
+├── CODE_OF_CONDUCT.md
+├── CONTRIBUTING.md
+├── LICENSE                      # MIT License
+└── WORKFLOW.md
 ```
-
----
 
 ### Frontend Architecture
 
-The frontend is a **React 19 SPA** built with Vite and styled exclusively using **Tailwind CSS v4** (Brutalist design system — strict black/white/grayscale palette).
+All secondary routes are code-split via `React.lazy()` and `<Suspense>` in `frontend/src/App.jsx`, so initial page loads ship only the shell and Landing page.
 
-**Routing** is handled by React Router v7. Routes are protected by two guard components:
-- `ProtectedRoute` — redirects unauthenticated users to `/login`
-- `PublicRoute` — redirects already-authenticated users away from auth pages
+| Route | Component | Access |
+|---|---|---|
+| `/` | `LandingPage` | Public |
+| `/explore`, `/practice`, `/algoverse`, `/apex-ai` | Product showcase & discovery pages | Public |
+| `/contests/codeforces`, `/contests/leetcode`, `/contests/codechef`, `/contests/atcoder` | Platform contest hubs | Public |
+| `/codeforces-integration`, `/github-integration` | Integration guides | Public |
+| `/about`, `/faq`, `/contact`, `/bug-reports`, `/terms`, `/privacy` | Informational & support pages | Public |
+| `/auth/github/callback` | `GitHubCallbackPage` | Public (OAuth return) |
+| `/login`, `/signup`, `/forgot-password` | Auth pages | `PublicRoute` |
+| `/dashboard` | `DashboardPage` (Command Center) | `ProtectedRoute` |
+| `/account-center` | `AccountCenterPage` | `ProtectedRoute` |
+| `/codeforces` | `CodeforcesPage` | `ProtectedRoute` |
+| `/github-intelligence` | `GitHubIntelligencePage` | `ProtectedRoute` |
+| `/apex-ai/workspace` | `ApexWorkspacePage` | `ProtectedRoute` |
+| `*` | `NotFoundPage` | Public fallback |
 
-**Application Route Map:**
-```
-/                      → LandingPage
-/login                 → LoginPage (PublicRoute)
-/signup                → SignupPage (PublicRoute)
-/forgot-password       → ForgotPassword (PublicRoute)
-/dashboard             → DashboardPage (ProtectedRoute)
-/explore               → ExplorePage (public)
-/about                 → AboutCodeLensPage (public)
-/faq                   → FAQPage (public)
-/contact               → Contact (public)
-/terms                 → TermsPage (public)
-/privacy               → PrivacyPage (public)
-/bug-reports           → BugReportsPage (public)
-/account-center        → AccountCenterPage (ProtectedRoute)
-/codeforces            → CodeforcesPage (ProtectedRoute)
-/github                → GitHubIntelligencePage (ProtectedRoute)
-/practice              → PracticePage (ProtectedRoute)
-/apex                  → ApexAIPage (ProtectedRoute)
-/apex/workspace        → ApexWorkspacePage (ProtectedRoute)
-/algoverse             → AlgoVersePage (ProtectedRoute)
-/contests/codeforces   → ContestCodeforcesPage (ProtectedRoute)
-/contests/leetcode     → ContestLeetCodePage (ProtectedRoute)
-/contests/codechef     → ContestCodeChefPage (ProtectedRoute)
-/contests/atcoder      → ContestAtCoderPage (ProtectedRoute)
-/auth/github/callback  → GitHubCallbackPage
-/*                     → NotFoundPage
-```
-
-**Layout:** All pages are wrapped in `MainLayout` which renders `<Navbar>` at the top and `<Footer>` at the bottom with a `flex-col min-h-screen` structure.
-
-**State Management:** A single `AuthContext` (React Context API) provides global authentication state: `user`, `token`, `isAuthenticated`, `loading`, `login()`, `logout()`. The context auto-validates the stored token against the `/api/user/profile` endpoint on every app load.
-
-**HTTP Layer:** A centralized Axios instance (`api.js`) with:
-- **Request interceptor:** Automatically attaches `Authorization: Bearer <token>` to all outgoing requests.
-- **Response interceptor:** On receiving a `401`, clears storage and redirects to `/login`.
-
----
+- **Contexts:** `AuthContext` validates active sessions via `/api/auth/me` on startup and listens for `codelens:session-expired` events. `ReminderContext` syncs contest reminder state across browser tabs through `BroadcastChannel`.
+- **HTTP Client (`frontend/src/services/api.js`):** sends `withCredentials: true` on every call, lazily fetches and attaches `X-CSRF-Token` for state-changing requests, retries once on stale `EBADCSRFTOKEN` (`403`), and performs single-flight cookie refresh (`POST /api/auth/refresh`) on `401`.
+- **SSE Client (`frontend/src/services/apexService.js`):** uses native `fetch` streaming for `POST /api/ai/apex/conversations/:id/message` with automatic CSRF refresh retry and EOF error handling.
 
 ### Backend Architecture
 
-The backend follows a **strict feature-based modular architecture** using ESM (`import`/`export`). Each feature module has exactly five files separating concerns:
+Every active domain module under `server/modules/` (`auth`, `user`, `codeforces`, `github`, `contests`, `ai`) follows a clean separation of concerns:
 
-```
+```text
 module/
-  ├── routes.js      — Express router + validation middleware mounting
-  ├── controller.js  — Parses req/res, delegates to service, returns ApiResponse
-  ├── service.js     — Core business logic, orchestration, third-party calls
-  ├── repository.js  — All database queries (Mongoose layer)
-  └── validation.js  — Zod schemas + validate() middleware factory
+  ├── routes.js       # Express router, auth/CSRF/rate-limit middleware mounting
+  ├── validation.js   # Zod schemas & request validators
+  ├── controller.js   # HTTP req/res translation & ApiResponse formatting
+  ├── service.js      # Business logic, caching, single-flight orchestration
+  └── repository.js   # Mongoose database access layer
 ```
 
-**Request Lifecycle:**
-```
-Request → CORS → Rate Limiter → express.json() → Route → Zod Validation → Auth Middleware (if protected) → Controller → Service → Repository → MongoDB
-                                                                                                                ↓ (any error)
-                                                                                                          Global Error Handler
+**Request lifecycle (`server/app.js`):**
+1. `helmet` security headers (`crossOriginResourcePolicy: "cross-origin"`)
+2. `trust proxy` (env-driven via `TRUST_PROXY_HOPS`; defaults to `1` in production for Render)
+3. `cors` strict origin allow-list (`CLIENT_URL`, plus `http://localhost:5173` outside production)
+4. `X-Request-Id` generation & structured Pino access logging
+5. `express.json({ limit: "32kb" })` body parser
+6. Recursive read-only NoSQL operator key guard (rejects any `$`-prefixed or dotted key in body/params/query)
+7. `globalLimiter` (1,000 req / 15m per IP)
+8. `POST /api/internal/jobs/contest-reminders` (mounted before `cookieParser`; authenticated solely via timing-safe `x-cron-secret` header)
+9. `cookieParser()` + `/api/health` + `/api/ready`
+10. `apiLimiter` (300 req / 15m per IP) → feature routers (`/api/auth`, `/api/user`, `/api/codeforces`, `/api/github`, `/api/contests`, `/api/ai`)
+11. `404` catch-all → centralized 4-argument `errorHandler`
+
+---
+
+## Security & Privacy Design
+
+### Authentication & CSRF
+- **Zero `localStorage` tokens:** Access tokens (`15m`) and refresh tokens (`30d`) are issued only as `HttpOnly` cookies.
+- **Separate signing secrets:** Startup validation (`server/config/env.js`) refuses to boot if `JWT_SECRET === JWT_REFRESH_SECRET` and warns if either is shorter than 32 characters.
+- **Rotating per-device sessions:** `Session` documents store hashed refresh tokens and support a 15-second `previousTokenHash` grace window so concurrent browser tabs do not falsely invalidate one another.
+- **Double-submit CSRF (`csrf-csrf`):** Every authenticated state-changing route (`POST`, `PUT`, `PATCH`, `DELETE`) verifies the `x-csrf-token` header against the signed CSRF cookie (`CSRF_SECRET`).
+
+### Encryption at Rest
+All sensitive third-party credentials are encrypted before storage via `server/utils/cryptoHelper.js` using **AES-256-GCM**:
+- **GitHub OAuth access tokens:** Encrypted using `GITHUB_TOKEN_ENCRYPTION_KEY` (64-char hex).
+- **Optional BYOK Gemini API keys:** Encrypted with prefix `enc:ai:v1:` and **bound to the owner's `userId` via Additional Authenticated Data (AAD)** so ciphertext copied from User A's document cannot decrypt for User B. Uses `AI_KEY_ENCRYPTION_KEY` when set, or a domain-separated HMAC-SHA256 derived key from `GITHUB_TOKEN_ENCRYPTION_KEY`.
+- **Safe projections & redaction:** `PUBLIC_USER_PROJECTION` explicitly excludes `-password -security -dashboardSummary -oauth.github.accessToken -aiConfig.gemini.encryptedApiKey -__v`, and `redactApiKeys()` scrubs any key pattern from error logs.
+
+### GitHub OAuth Scope Policy
+CodeLens intentionally requests only **read-only public scopes (`read:user user:email`)** rather than full `repo` write/read access.
+- This keeps user trust high and minimizes blast radius if a token is ever revoked or rotated.
+- Trade-off: REST repository lists, PR merge rates, and issue breakdowns cover **public repositories only** (while GitHub's 52-week GraphQL contribution count can still reflect anonymized private-repo activity).
+- Both the UI and APEX system prompts state this scope explicitly so private-repo PRs are never misreported as unmerged.
+
+### Injection, Quota & Rate-Limit Defense
+- **NoSQL operator guard:** `server/app.js` recursively rejects any `$`-prefixed or dotted key in `req.body`, `req.params`, and `req.query` (`400 Bad Request`). Repository queries also wrap user-supplied IDs/parameters in explicit `$eq` filters and integer checks.
+- **Tiered rate limits (`server/middlewares/rateLimiter.js`):**
+
+| Limiter | Window | Limit | Key |
+|---|---|---|---|
+| `globalLimiter` | 15 min | 1,000 | IP |
+| `apiLimiter` | 15 min | 300 | IP |
+| `authRateLimit` | 15 min | 20 | IP |
+| `refreshRateLimit` | 15 min | 30 | IP |
+| `githubOAuthRateLimit` | — | IP-scoped | IP |
+| `githubConnectRateLimit` | 1 min | 20 | IP |
+| `githubSyncLimiter` | 15 min | 1 (`skipFailedRequests`) | User ID |
+| `cfAuthLimiter` | 15 min | 10 | User ID |
+| `cfRefreshLimiter` | 15 min | 6 (`skipFailedRequests`) | User ID |
+| `dashboardSummaryLimiter` | 15 min | 20 | User ID |
+| `dashboardSummaryRefreshLimiter` | 1 hour | **5** shared / **20** BYOK | User ID |
+| `apexCreateConvLimiter` | 1 hour | 30 | User ID |
+| `apexChatLimiter` | 1 hour | **20** shared / **100** BYOK | User ID |
+| `aiKeyManageLimiter` | 15 min | 10 | User ID |
+
+- **Prompt-injection boundary:** Compiled telemetry (`<user_telemetry>`) and compacted chat digests (`<conversation_memory>`) are sanitized and explicitly marked as untrusted factual input inside APEX system prompts.
+
+---
+
+## Applied AI Architecture (APEX)
+
+### LLM Routing & Quota Protection
+Handled by `server/modules/ai/llmClient.js` and `server/modules/ai/service.js`:
+- **Primary model:** `gemini-2.5-flash` (overridable via `GEMINI_MODEL`).
+- **Rate-limit fallback:** `gemini-2.5-flash-lite` (overridable via `GEMINI_FALLBACK_MODEL`, or `"none"` to disable). On HTTP `429`, CodeLens skips retrying the primary model and moves directly to the fallback model to preserve free-tier quota.
+- **Tool-round cap:** `GEMINI_MAX_TOOL_ROUNDS` defaults to **`1`** (clamped `0..2`), with at most **2 tool calls per round**, wrapping every tool execution in `try/catch` so a tool failure never crashes the server.
+- **Per-request BYOK client isolation:** Shared platform calls reuse one module-level `GoogleGenAI` instance. BYOK calls decrypt the user's key and instantiate a fresh `GoogleGenAI({ apiKey })` scoped only to that single request (never stored in a global cache or map).
+- **No silent fallback:** If a user's saved BYOK key returns `401`/`403`, CodeLens marks its status as `"invalid"` and returns a clear error instead of charging the shared platform key.
+
+### Conversation Memory Model
+All conversation memory lives in MongoDB (`ApexConversation`), so **shared-key and BYOK users get the exact same memory**:
+1. **Short-term verbatim window:** The last **20 turns** (`GEMINI_HISTORY_LIMIT = 20`) are normalized for strict `user`/`model` alternation and passed directly in Gemini's `contents` array.
+2. **Rolling digest (`rollingSummary`):** Once a thread exceeds 20 messages (up to a 200-message cap), older turns are deterministically compacted into a chronological summary (max ~2,200 chars, **0 extra Gemini calls**) and injected inside `<conversation_memory>`.
+3. **Telemetry snapshot (`contextPromptBlock`):** Stored on the conversation document and automatically refreshed if older than 6 hours or after any profile, Codeforces, or GitHub sync.
+4. **Soft-delete lifecycle:** Deleted conversations are marked `isDeleted: true` and auto-purged after **30 days** via a partial MongoDB TTL index.
+
+### Grounding Tools & Briefing Pipeline
+- **4 read-only Gemini function-calling tools** (`server/modules/ai/tools/apexTools.js`):
+  - `get_github_repo_tree` — lists files and folders in a connected public repo.
+  - `get_github_repo_readme` — reads the README of a connected public repo.
+  - `get_github_recent_commits` — inspects recent commit messages and dates.
+  - `get_codeforces_submissions` — filters synced submissions by tag, verdict, and rating.
+- **Humanized voice rules (`server/modules/ai/prompts/voiceRules.js` & `telemetryReport.js`):** Keeps both Reality Briefings and APEX answers plain, grounded in real numbers, and free of inflated AI filler.
+- **Evaluation suite:** `server/tests/apexEvals.test.js` covers prompt grounding, memory sanitization, and tool boundaries.
+
+---
+
+## Database Schema & Indexes
+
+### Mongoose Collections Reference
+
+| Model | File | Purpose | Key Indexes / TTL |
+|---|---|---|---|
+| `User` | `server/models/User.js` | Account identity, OAuth metadata, `dashboardSummary` cache, `goals`, `aiConfig.gemini` (BYOK) | Unique `email`; `encryptedApiKey` marked `select: false` |
+| `Session` | `server/models/Session.js` | Per-device hashed refresh tokens + `previousTokenHash` grace window | Unique `tokenHash`, `{ user: 1, lastUsedAt: -1 }`, sparse `previousTokenHash`, TTL `expiresAt` (`0s`) |
+| `Otp` | `server/models/Otp.js` | Hashed 6-digit signup and password-reset OTPs | `email`, TTL `createdAt` (`600s` / 10 min) |
+| `CodeforcesProfile` | `server/models/CodeforcesProfile.js` | Linked handle, rating, rank, verification state, aggregate stats | User-scoped lookup |
+| `CodeforcesRatingHistory` | `server/models/CodeforcesRatingHistory.js` | Historical contest rating snapshots | User + contest lookup |
+| `CodeforcesSubmission` | `server/models/CodeforcesSubmission.js` | Synced submissions (tags, verdict, rating, language, tests) | Indexed for incremental cursor sync & tag/verdict queries |
+| `GithubData` | `server/models/GithubData.js` | Cached GitHub profile, public repos, contributions, recent events | `userId` lookup with 6h sync freshness |
+| `Contest` | `server/models/Contest.js` | Cached Codeforces contest catalog | Unique `{ platform: 1, contestId: 1 }`, `phase`, `startTimeSeconds` |
+| `ContestReminder` | `server/models/ContestReminder.js` | User opt-ins for upcoming contest alerts + email delivery tracking | Unique `{ user: 1, platform: 1, contestId: 1 }`, `{ platform: 1, contestId: 1 }`, `{ emailSentAt: 1, platform: 1, contestId: 1 }` |
+| `ApexConversation` | `server/models/ApexConversation.js` | Chat turns, telemetry snapshot, `rollingSummary`, pin & soft-delete state | `{ user: 1, isDeleted: 1, pinned: -1, updatedAt: -1 }`, partial TTL `deletedAt` (`30d` when `isDeleted: true`) |
+| `SyncLock` | `server/models/SyncLock.js` | Atomic distributed lease preventing duplicate scheduled job ticks | Unique `jobName` |
+
+### Maintenance & Migration Scripts
+
+Run one-off operational scripts from the repository root with `--env-file=server/.env` (Node.js v20.6+ / v24):
+
+```bash
+# 1. Align Codeforces collection indexes
+node --env-file=server/.env server/scripts/migrateCodeforcesIndexes.js
+
+# 2. Encrypt any legacy plaintext GitHub tokens at rest using GITHUB_TOKEN_ENCRYPTION_KEY
+node --env-file=server/.env server/scripts/migrateGithubTokens.js
+
+# 3. Drop legacy redundant Contest index if upgrading an older database
+node --env-file=server/.env server/scripts/dropRedundantContestIndex.js
 ```
 
 ---
 
 ## API Reference
 
-### Auth Endpoints
+All API endpoints return standardized JSON envelopes (`{ success, message, data, pagination? }` or `{ success: false, code, message, errors? }`). Authenticated mutating requests require both the `accessToken` HttpOnly cookie and the `x-csrf-token` header.
 
-Base path: `/api/auth`
+### Health, Readiness & Internal Jobs
 
-| Method | Endpoint | Description | Auth Required | Body |
-|---|---|---|---|---|
-| `POST` | `/register` | Register new user, sends OTP via Brevo | No | `{ name, email, password }` |
-| `POST` | `/verify-otp` | Verify signup OTP, returns JWT pair | No | `{ email, otp }` |
-| `POST` | `/login` | Login with credentials, returns JWT pair | No | `{ email, password }` |
-| `POST` | `/logout` | Revoke refresh token (server-side) | No | `{ refreshToken }` |
-| `POST` | `/refresh` | Exchange refresh token for new access token | No | `{ refreshToken }` |
-| `POST` | `/forgot-password` | Sends password reset OTP via Brevo | No | `{ email }` |
-| `POST` | `/reset-password` | Resets password using OTP | No | `{ email, otp, newPassword }` |
-| `POST` | `/resend-otp` | Resend OTP for signup or password reset | No | `{ email, purpose }` |
-| `GET` | `/github` | Redirect to GitHub OAuth authorization | No | — |
-| `GET` | `/github/callback` | GitHub OAuth callback handler | No | `?code&state` (query) |
-| `GET` | `/github/connect-init` | Get GitHub connect URL for existing user | ✅ Cookie | — |
-
-**OTP `purpose` values:** `"signup"` \| `"forgot-password"`
-
-#### Example: Register
-```json
-POST /api/auth/register
-{
-  "name": "Kunal Verma",
-  "email": "kunal@example.com",
-  "password": "securepass123"
-}
-```
-**Response `201`:**
-```json
-{
-  "success": true,
-  "message": "Registration successful. Please check your email for OTP verification.",
-  "data": { "id": "...", "name": "Kunal Verma", "email": "kunal@example.com", "isVerified": false }
-}
-```
-
-#### Example: Login
-```json
-POST /api/auth/login
-{
-  "email": "kunal@example.com",
-  "password": "securepass123"
-}
-```
-**Response `200`:**
-```json
-{
-  "success": true,
-  "message": "Login successful",
-  "data": {
-    "accessToken": "<15min-jwt>",
-    "refreshToken": "<30day-jwt>",
-    "user": { "id": "...", "name": "Kunal Verma", "email": "...", "role": "user", "isVerified": true }
-  }
-}
-```
-
----
-
-### User Endpoints
-
-Base path: `/api/user` — All endpoints require `Authorization: Bearer <token>`
-
-| Method | Endpoint | Description | Body |
+| Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/profile` | Get current user's profile | — |
-| `PUT` | `/profile` | Update profile fields | `{ name?, profile?, handles?, preferences? }` |
-| `DELETE` | `/profile` | Delete account permanently | — |
+| `GET` | `/api/health` | Public | Liveness check (`status`, `uptimeSeconds`) |
+| `GET` | `/api/ready` | Public | Readiness check (MongoDB connection state; `503` if disconnected) |
+| `POST` | `/api/internal/jobs/contest-reminders` | `x-cron-secret` header | Triggers locked contest reminder email dispatch via Brevo (`503` if `CRON_SECRET` unset) |
 
----
+### Auth & Session Endpoints
 
-### Health Check
-
-```
-GET /api/health
-```
-**Response:** `{ "status": "ok", "message": "CodeLens API is running" }`
-
----
-
-## Database Schema
-
-### `User` Model
-
-| Field | Type | Description |
-|---|---|---|
-| `name` | String (required) | Display name |
-| `email` | String (required, unique) | Login identifier, lowercased |
-| `password` | String (select: false) | bcrypt hashed, min 6 chars |
-| `role` | Enum: `user` \| `admin` | User role (default: `user`) |
-| `isVerified` | Boolean | Email verified flag (default: `false`) |
-| `authProvider` | Enum: `local` \| `google` \| `github` | Auth method |
-| `profile.avatar` | String | Avatar URL |
-| `profile.bio` | String | Short biography |
-| `profile.college` | String | College/University |
-| `profile.location` | String | Geographic location |
-| `profile.skills` | `[{ name, level }]` | Skill list with `beginner`/`intermediate`/`advanced` level |
-| `handles.codeforces` | String | Codeforces username |
-| `handles.leetcode` | String | LeetCode username |
-| `handles.github` | String | GitHub username |
-| `oauth.github.id` | String | GitHub user ID |
-| `oauth.github.username` | String | GitHub login handle |
-| `oauth.github.profileUrl` | String | GitHub profile URL |
-| `oauth.github.accessToken` | String (select: false) | GitHub OAuth access token |
-| `goals` | `[{ title, type, target, progress, deadline }]` | User-defined goals |
-| `activity.lastActive` | Date | Timestamp of last login |
-| `activity.streak.current` | Number | Current coding streak (days) |
-| `activity.streak.longest` | Number | Longest streak ever |
-| `preferences.theme` | Enum: `light` \| `dark` | UI theme preference |
-| `preferences.emailNotifications` | Boolean | Email notifications toggle |
-| `metadata.onboardingCompleted` | Boolean | First-time setup flag |
-| `createdAt` / `updatedAt` | Date | Mongoose timestamps |
-
----
-
-### `Otp` Model
-
-| Field | Type | Description |
-|---|---|---|
-| `email` | String (required) | Recipient email, lowercased |
-| `otp` | String (required) | bcrypt-hashed OTP string |
-| `purpose` | Enum: `signup` \| `forgot-password` | OTP use case |
-| `createdAt` | Date (TTL: 600s) | Auto-expires after **10 minutes** |
-
-> **Security Note:** OTPs are stored as bcrypt hashes (cost factor 4 for speed). MongoDB TTL index auto-deletes records after 10 minutes. Old OTPs for the same email+purpose are deleted before creating a new one.
-
----
-
-### `ApexConversation` Model
-
-Stores APEX AI chat history per user. Each document links to a `User` and contains a messages array with `role` (`user`/`model`) and `content` fields.
-
----
-
-### `GithubData` Model
-
-Stores aggregated GitHub telemetry: repositories, languages, contribution graph, pinned repos, and profile stats. Linked to `User` by userId.
-
----
-
-### `CodeforcesProfile`, `CodeforcesRatingHistory`, `CodeforcesSubmission` Models
-
-Three models store the full Codeforces telemetry: current rating, max rating, rank, rating history over time, and problem submission records (verdict, tags, difficulty).
-
----
-
-## Frontend Pages & Components
-
-### Pages
-
-| Page | Route | Access | Description |
+| Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `LandingPage` | `/` | Public | Hero landing page |
-| `LoginPage` | `/login` | PublicRoute | Email/password form, JWT login |
-| `SignupPage` | `/signup` | PublicRoute | Two-step: registration → OTP verification with 60s resend cooldown |
-| `DashboardPage` | `/dashboard` | ProtectedRoute | Executive summary with GitHub/LeetCode/CF stat cards |
-| `AccountCenterPage` | `/account-center` | ProtectedRoute | Profile settings, handle management, GitHub connect |
-| `CodeforcesPage` | `/codeforces` | ProtectedRoute | Codeforces stats, rating graph, submission history |
-| `GitHubIntelligencePage` | `/github` | ProtectedRoute | GitHub repos, languages, contribution data |
-| `ApexAIPage` | `/apex` | ProtectedRoute | APEX AI entry — Gemini-powered chat |
-| `ApexWorkspacePage` | `/apex/workspace` | ProtectedRoute | Full APEX AI chat workspace with SSE streaming |
-| `AlgoVersePage` | `/algoverse` | ProtectedRoute | Algorithm practice area |
-| `PracticePage` | `/practice` | ProtectedRoute | Problem practice interface |
-| `ContestCodeforcesPage` | `/contests/codeforces` | ProtectedRoute | Codeforces contest schedule |
-| `ContestLeetCodePage` | `/contests/leetcode` | ProtectedRoute | LeetCode contest schedule |
-| `ContestCodeChefPage` | `/contests/codechef` | ProtectedRoute | CodeChef contest schedule |
-| `ContestAtCoderPage` | `/contests/atcoder` | ProtectedRoute | AtCoder contest schedule |
-| `ExplorePage` | `/explore` | Public | 14-section platform showcase |
-| `FAQPage` | `/faq` | Public | 13-category FAQ accordion |
-| `AboutCodeLensPage` | `/about` | Public | Project and team info |
-| `Contact` | `/contact` | Public | Contact and feedback form |
-| `BugReportsPage` | `/bug-reports` | Public | Bug reporting interface |
-| `PrivacyPage` | `/privacy` | Public | Privacy policy |
-| `TermsPage` | `/terms` | Public | Terms of service |
-| `GitHubCallbackPage` | `/auth/github/callback` | Public | GitHub OAuth callback handler |
-| `NotFoundPage` | `/*` | Public | 404 fallback |
+| `GET` | `/api/auth/csrf-token` | Public | Issues signed double-submit CSRF cookie and returns `csrfToken` |
+| `POST` | `/api/auth/register` | Public | Creates account and emails 6-digit verification OTP via Brevo |
+| `POST` | `/api/auth/verify-otp` | Public | Verifies signup OTP and sets HttpOnly session cookies |
+| `POST` | `/api/auth/login` | Public | Authenticates email/password and creates a `Session` record |
+| `POST` | `/api/auth/forgot-password` | Public | Requests password-reset OTP (uniform response) |
+| `POST` | `/api/auth/reset-password` | Public | Resets password with OTP and revokes active sessions |
+| `POST` | `/api/auth/resend-otp` | Public | Resends signup or password-reset OTP (uniform response) |
+| `GET` | `/api/auth/me` | Cookie | Returns authenticated user profile summary |
+| `GET` | `/api/auth/sessions` | Cookie | Lists active device sessions |
+| `DELETE` | `/api/auth/sessions/:sessionId` | Cookie + CSRF | Revokes a single device session |
+| `DELETE` | `/api/auth/sessions` | Cookie + CSRF | Revokes all active sessions across devices |
+| `POST` | `/api/auth/refresh` | CSRF + refresh cookie | Rotates access and refresh cookies (15s multi-tab grace window) |
+| `POST` | `/api/auth/logout` | CSRF | Clears cookies and revokes current session |
+| `GET` | `/api/auth/github/start` | Public | Starts GitHub OAuth sign-in/signup flow (`302` redirect) |
+| `GET` | `/api/auth/github/connect-init` | Cookie | Returns OAuth URL to link GitHub to an existing local account |
+| `GET` | `/api/auth/github/callback` | Public | Handles GitHub OAuth callback, sets cookies, redirects to frontend |
 
-#### SignupPage — Two-Step Flow
-1. **Step 1:** Collects `name`, `email`, `password`. On submit, calls `POST /api/auth/register`. Advances to Step 2.
-2. **Step 2:** Displays OTP input field. Calls `POST /api/auth/verify-otp`. On success, logs the user in and navigates to `/dashboard`. Features a 60-second resend cooldown managed by `useEffect` + `setInterval`.
+### User, Goals & BYOK Endpoints
 
----
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/user/profile` | Cookie | Returns authenticated user profile (sensitive fields excluded) |
+| `PUT` | `/api/user/profile` | Cookie + CSRF | Updates profile fields |
+| `DELETE` | `/api/user/profile` | Cookie + CSRF | Deletes user account and associated data |
+| `GET` | `/api/user/goals` | Cookie | Lists personal goals |
+| `POST` | `/api/user/goals` | Cookie + CSRF | Creates a goal (max 20 per user) |
+| `PATCH` | `/api/user/goals/:goalId` | Cookie + CSRF | Updates a goal |
+| `DELETE` | `/api/user/goals/:goalId` | Cookie + CSRF | Deletes a goal |
+| `GET` | `/api/user/ai-key` | Cookie | Returns BYOK status (`mode`, masked `keyHint`, `status`, hourly `limits`) |
+| `PUT` | `/api/user/ai-key` | Cookie + CSRF | Pings Google Gemini live, encrypts key with AES-256-GCM + `userId` AAD, and saves |
+| `DELETE` | `/api/user/ai-key` | Cookie + CSRF | Removes custom key and reverts account to shared platform key |
 
-### Components
+### Codeforces Endpoints
 
-#### `shared/` — Reusable Application Shell
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/codeforces/connect` | Cookie + CSRF | Initiates handle ownership verification challenge |
+| `POST` | `/api/codeforces/verify` | Cookie + CSRF | Confirms surname verification and triggers sync |
+| `DELETE` | `/api/codeforces/disconnect` | Cookie + CSRF | Disconnects handle and removes synced Codeforces data |
+| `GET` | `/api/codeforces/profile` | Cookie | Returns stored Codeforces profile |
+| `GET` | `/api/codeforces/rating-history` | Cookie | Returns contest rating trajectory |
+| `GET` | `/api/codeforces/submissions` | Cookie | Returns paginated submissions (`page`, `limit`, legacy `count`, `verdict`, `tag`) |
+| `GET` | `/api/codeforces/dashboard` | Cookie | Lightweight Codeforces summary for dashboard widget |
+| `GET` | `/api/codeforces/analytics` | Cookie | Tag decay, consistency classification, contest-vs-practice split |
+| `POST` | `/api/codeforces/refresh` | Cookie + CSRF | Triggers manual incremental Codeforces sync |
 
-| Component | Description |
-|---|---|
-| `Navbar.jsx` | Sticky top nav. Responsive with hamburger menu on mobile. Shows Login/Signup for guests; Dashboard link + user avatar initial + Logout for authenticated users. Reads from `AuthContext`. |
-| `Footer.jsx` | Full-width footer with Platform links, Integrations, Legal links, and social links. |
-| `ProtectedRoute.jsx` | Renders loader while auth is initializing; redirects to `/login` if not authenticated. |
-| `PublicRoute.jsx` | Redirects authenticated users away from auth pages (to `/dashboard`). |
-| `loaders/LoaderPrimary.jsx` | Primary full-screen loading spinner. |
-| `loaders/LoaderAlt.jsx` | Alternate loader style. |
-| `loaders/LoaderSwitcher.jsx` | Switches between loader variants based on context. |
+### GitHub Endpoints
 
-#### `auth/`
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/github/dashboard` | Cookie | Returns hydrated public GitHub dashboard (6h cache) |
+| `POST` | `/api/github/sync` | Cookie + CSRF | Forces GitHub API sync (1 request / 15 min) |
+| `GET` | `/api/github/profile` | Cookie | Returns profile and organization summary |
+| `GET` | `/api/github/repos` | Cookie | Returns paginated public repositories |
+| `GET` | `/api/github/contributions` | Cookie | Returns 52-week contribution calendar |
+| `GET` | `/api/github/activity` | Cookie | Returns recent public activity events |
+| `DELETE` | `/api/github/disconnect` | Cookie + CSRF | Disconnects GitHub from a local account |
 
-| Component | Description |
-|---|---|
-| `ForgotPassword.jsx` | Multi-step forgot password flow: email input → OTP verification → new password entry. |
+### Contests & Reminders Endpoints
 
-#### `codeforces/`
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/contests/codeforces/upcoming` | Public | Lists upcoming/live Codeforces contests (cached 5m in Redis) |
+| `GET` | `/api/contests/reminders` | Cookie | Returns active contest reminder IDs |
+| `GET` | `/api/contests/reminders/active` | Cookie | Returns active reminders with contest details |
+| `POST` | `/api/contests/reminders` | Cookie + CSRF | Saves a contest reminder |
+| `DELETE` | `/api/contests/reminders/:contestId` | Cookie + CSRF | Removes a contest reminder |
+| `POST` | `/api/contests/reminders/:contestId/notified` | Cookie + CSRF | Marks a contest reminder as notified in-app |
 
-| Component | Description |
-|---|---|
-| `ConnectBanner.jsx` | Banner prompting user to connect their Codeforces handle. |
-| `VerifyModal.jsx` | Modal for verifying Codeforces handle ownership. |
+### APEX AI & Briefing Endpoints
 
-#### `dashboard/`
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/ai/dashboard-summary` | Cookie | Returns 24h-cached Reality Briefing (`unlinked` with 0 AI calls if no platforms linked) |
+| `POST` | `/api/ai/dashboard-summary/refresh` | Cookie + CSRF | Forces fresh Reality Briefing generation (`5/hr` shared, `20/hr` BYOK) |
+| `POST` | `/api/ai/apex/conversations` | Cookie + CSRF | Creates a new APEX conversation with compiled telemetry snapshot |
+| `GET` | `/api/ai/apex/conversations` | Cookie | Lists paginated conversations (pinned first, then recent) |
+| `GET` | `/api/ai/apex/conversations/:id` | Cookie | Loads full conversation history |
+| `PATCH` | `/api/ai/apex/conversations/:id/pin` | Cookie + CSRF | Pins or unpins a conversation |
+| `DELETE` | `/api/ai/apex/conversations/:id` | Cookie + CSRF | Soft-deletes a conversation (30-day TTL purge) |
+| `POST` | `/api/ai/apex/conversations/:id/message` | Cookie + CSRF | Streams APEX reply via SSE (`content`, `toolStatus`, `done`, `error` events) |
 
-| Component | Description |
-|---|---|
-| `DashboardExecutiveSummary.jsx` | Aggregated stats card shown at the top of the Dashboard. |
-
-#### `github/`
-
-| Component | Description |
-|---|---|
-| `GitHubComponents.jsx` | Reusable GitHub data display components (repos, language bars, contribution graph). |
-
-#### `about/`
-
-| Component | Description |
-|---|---|
-| `AboutCarousel.jsx` | Image/info carousel for the About page. |
-
-#### `faq/` — 13 Categorized FAQ Components
-
-Each file corresponds to a FAQ category: Getting Started, Platform Integration, Analytics Dashboard, Roadmap, Account Management, Open Source Contribution, Data Privacy, Community, Performance, Accessibility, Legal Compliance, Troubleshooting, and a shared `FAQAccordion` component.
-
-#### `explore/` — 14 Modular Sections
-
-`ExploreHero`, `AIExplanation`, `FeatureGrid`, `PlatformSync`, `ArchitectureDeepDive`, `RoadmapVisualizer`, `DailyChallenge`, `Leaderboard`, `Testimonials`, `DataPrivacy`, `OpenSourceVision`, `FAQSection`, `SubscribeNewsletter`, `FinalCTA`.
-
----
-
-### Services
-
-#### `api.js` — Axios Instance
-- `baseURL`: set from `VITE_API_BASE_URL` env variable
-- **Request interceptor:** Reads `token` from `localStorage` and appends `Authorization: Bearer <token>` header.
-- **Response interceptor:** Catches `401` errors globally, clears `localStorage`, and redirects to `/login`.
-
-#### `authService.js`
-- `register(name, email, password)`
-- `verifyOtp(email, otp)`
-- `login(email, password)`
-- `logout(refreshToken)`
-- `forgotPassword(email)`
-- `resetPassword(email, otp, newPassword)`
-- `resendOtp(email, purpose)`
-
-#### `userService.js`
-- `getProfile()` → `GET /api/user/profile`
-- `updateProfile(data)` → `PUT /api/user/profile`
-
-#### `codeforcesService.js`
-Wraps all Codeforces sync and data fetch endpoints.
-
-#### `githubService.js`
-Wraps GitHub data fetch endpoints (REST + GraphQL via backend proxy).
-
-#### `aiService.js` / `apexService.js`
-Wraps APEX AI chat endpoints including SSE streaming connection management.
+### OpenAPI 3.0.3 Specification
+The machine-readable API contract lives at [`server/docs/openapi.yaml`](./server/docs/openapi.yaml).
 
 ---
 
-### Context & State Management
-
-#### `AuthContext.jsx`
-
-Provides global auth state using React Context API.
-
-**State:**
-| Value | Type | Description |
-|---|---|---|
-| `user` | Object \| null | Current authenticated user object |
-| `token` | String \| null | JWT access token from localStorage |
-| `isAuthenticated` | Boolean | True if both token and user are set |
-| `loading` | Boolean | True while initial auth check is in progress |
-
-**Methods:**
-| Method | Description |
-|---|---|
-| `login(token, userData)` | Stores token in localStorage, sets user/token state |
-| `logout()` | Clears localStorage and resets user/token to null |
-
-**Initialization (`useEffect`):** On mount, reads `token` from localStorage. If found, calls `GET /api/user/profile` to validate the token and populate the `user` object. If the request fails (token expired/invalid), clears all auth state.
-
----
-
-## Backend Modules
-
-### Auth Module
-
-**Path:** `server/modules/auth/`
-
-Implements complete dual-authentication: email OTP and GitHub OAuth 2.0.
-
-| File | Responsibility |
-|---|---|
-| `routes.js` | Mounts Zod validation middleware and delegates to controller methods |
-| `controller.js` | Extracts request body, calls `AuthService`, returns `ApiResponse` or forwards errors |
-| `service.js` | All business logic: hashing, token generation, OTP flow, GitHub OAuth |
-| `repository.js` | All Mongoose queries: create/find/update users, OTP CRUD, GitHub identity |
-| `validation.js` | Zod schemas for all auth endpoints + reusable `validate()` middleware factory |
-
-**Auth Flow — Registration:**
-```
-POST /register → validate(registerSchema) → AuthController.register
-→ AuthService.register():
-  1. Check if email already exists (throw 409 if so)
-  2. Hash password with bcrypt (cost 10)
-  3. Create user (isVerified: false)
-  4. Generate 6-digit plain OTP
-  5. Hash OTP (bcrypt cost 4)
-  6. Store hashed OTP to MongoDB (TTL 10 min)
-  7. Send styled HTML verification email via Brevo API
-→ Return user object (201)
-```
-
-**Auth Flow — OTP Verification:**
-```
-POST /verify-otp → validate(verifyOtpSchema) → AuthController.verifyOtp
-→ AuthService.verifyOtp():
-  1. Find OTP record by email+purpose (throw 400 if not found)
-  2. bcrypt.compare(plain, hashed) — throw 400 if mismatch
-  3. Mark user isVerified: true
-  4. Delete OTP record
-  5. Generate JWT access token (15 min) + refresh token (30 days)
-→ Return { accessToken, refreshToken, user } (200)
-```
-
-**Auth Flow — GitHub OAuth (Login / Signup):**
-```
-GET /github → build GitHub authorization URL → redirect
-↓ (user approves on GitHub)
-GET /github/callback?code&state
-→ AuthService.handleGithubCallback():
-  1. Verify state JWT (anti-CSRF)
-  2. Exchange code for GitHub access token
-  3. Fetch GitHub profile + email
-  4. Case 1: GitHub ID exists in DB → update lastActive, return tokens
-  5. Case 2: Email exists (local account) → merge GitHub identity, return tokens
-  6. Case 3: Brand new user → create account (isVerified: true), return tokens
-→ Redirect to frontend with tokens in query params
-```
-
-**Auth Flow — GitHub Connect (link to existing account):**
-```
-GET /github/connect-init (requires auth cookie)
-→ Build connect URL with mode="connect" + userId in state JWT
-↓ (user approves on GitHub)
-GET /github/callback?code&state (mode=connect)
-→ AuthService.handleGithubCallback():
-  1. Verify state JWT, extract userId
-  2. Exchange code for GitHub token
-  3. Check no other user has this GitHub ID (throw 409 if so)
-  4. Update existing user's oauth.github fields
-→ Redirect to /account-center?githubStatus=connected
-```
-
----
-
-### User Module
-
-**Path:** `server/modules/user/`
-
-Manages authenticated user profile operations.
-
-| Endpoint | Method | Description |
-|---|---|---|
-| `GET /profile` | authMiddleware → getProfile | Returns full user document |
-| `PUT /profile` | authMiddleware → validate → updateProfile | Updates whitelisted fields only |
-| `DELETE /profile` | authMiddleware → deleteAccount | Hard deletes user document |
-
-**Whitelisted update fields:** `name`, `profile`, `handles`, `preferences`
-
----
-
-### AI Module (APEX AI)
-
-**Path:** `server/modules/ai/`
-
-Fully implemented. Powers the APEX AI chat system.
-
-- Accepts user messages with a compiled context payload (Codeforces stats, GitHub data, platform handles)
-- Constructs a Gemini prompt instructing the model to act as a Staff Engineer / personalized mentor
-- Streams responses to the frontend using **Server-Sent Events (SSE)**
-- Per-user rate limit: **20 messages per hour**
-- Conversation history stored in `ApexConversation` MongoDB model
-- Config: `server/config/gemini.js`
-
----
-
-### Codeforces Module
-
-**Path:** `server/modules/codeforces/`
-
-Fully implemented. Handles all Codeforces data synchronization.
-
-- Fetches user rating, rank, max rating from the Codeforces public API
-- Syncs full rating history (all contests participated)
-- Syncs problem submission records (verdict, tags, difficulty rating)
-- Stores data in `CodeforcesProfile`, `CodeforcesRatingHistory`, `CodeforcesSubmission` models
-- Wrapper utility: `server/utils/codeforcesApi.js`
-
----
-
-### GitHub Module
-
-**Path:** `server/modules/github/`
-
-Fully implemented. Fetches and stores GitHub telemetry via REST and GraphQL APIs.
-
-- Fetches public profile, repository list, pinned repos, language breakdown
-- Uses the GitHub GraphQL API for contribution graph data
-- Stores aggregated data in `GithubData` model linked to the user
-
----
-
-### CP Module
-
-**Path:** `server/modules/cp/`  
-Scaffolded. Intended to aggregate LeetCode solved problem counts by difficulty. Codeforces data is handled by the dedicated Codeforces Module.
-
----
-
-### Tasks Module
-
-**Path:** `server/modules/tasks/`  
-Scaffolded. Intended to store AI-generated task items and track user completion progress.
-
----
-
-## Middleware & Utilities
-
-### `authMiddleware.js`
-JWT authentication guard applied to all protected routes.
-
-1. Reads `Authorization` header, expects `Bearer <token>` format.
-2. Calls `verifyToken(token)` (wraps `jwt.verify`).
-3. Extracts `userId` from decoded payload.
-4. Fetches user from DB (excludes password).
-5. Attaches `user` to `req.user` for downstream handlers.
-6. Returns `401` on any failure.
-
-### `rateLimiter.js`
-Multi-layer rate limiting applied at different granularities:
-
-- **Global limiter** — caps total requests per IP across all routes
-- **Auth limiter** — strict limit on `/api/auth/*` to prevent brute force
-- **OTP limiter** — extra-strict limit on OTP send/resend endpoints
-- **API limiter** — applied to data-fetch routes
-- **Per-user APEX limiter** — 20 messages/hour per authenticated user
-
-### `errorHandler.js`
-Centralized Express error-handling middleware (4-arg signature).
-
-| Error Type | HTTP Status | Handling |
-|---|---|---|
-| `ApiError` | `err.statusCode` | Passes through custom message |
-| Mongoose `ValidationError` | `400` | Collects all field messages |
-| Mongoose `CastError` | `400` | Invalid ObjectId format |
-| Mongoose duplicate key (`11000`) | `409` | Extracts conflicting field name |
-| `JsonWebTokenError` | `401` | "Invalid token" |
-| `TokenExpiredError` | `401` | "Token expired" |
-| Generic `Error` | `500` | `err.message` |
-
-> In `development` mode, the `stack` trace is included in the response.
-
-### `ApiError.js`
-Custom error class extending `Error`:
-```js
-new ApiError(statusCode, message, isOperational?, stack?)
-```
-
-### `ApiResponse.js`
-Standardized response factory:
-```js
-ApiResponse.success("message", data)  // { success: true, message, data }
-ApiResponse.error("message", data)    // { success: false, message, data }
-```
-
-### `tokenHelper.js`
-```js
-generateAccessToken(payload)   // Signs JWT with JWT_SECRET, expires in JWT_ACCESS_EXPIRES_IN
-generateRefreshToken(payload)  // Signs JWT with JWT_REFRESH_SECRET, expires in JWT_REFRESH_EXPIRES_IN
-verifyToken(token)             // Verifies and decodes a JWT (access token)
-```
-
-### `otpHelper.js`
-```js
-generateOTP()  // Returns a 6-digit numeric string OTP
-```
-
----
-
-## Email Service
-
-**Path:** `server/utils/emailService.js`
-
-CodeLens uses the **[Brevo Transactional Email API](https://www.brevo.com/)** — a professional email infrastructure service. No SMTP, no Nodemailer. Email is sent via a single HTTPS POST to `https://api.brevo.com/v3/smtp/email` using `axios`.
-
-### Why Brevo instead of Gmail/SMTP?
-
-**1. Gmail throttles automated emails from datacenter IPs like Render**
-OTPs arrived 10–15 minutes late or went straight to Spam.
-
-**2. Gmail App Passwords caused `535 Authentication Failed` errors on shared hosting**
-Users saw "Invalid login" on the signup page with no way to fix it themselves.
-
-**3. `smtp.gmail.com` resolved to IPv6 addresses that Render and macOS couldn't route**
-Emails silently failed with `ENETUNREACH` in the server logs — no useful error shown to the user.
-
-**4. Required 5 fragile SMTP environment variables just to send a single email**
-Complex and error-prone local setup for every contributor joining the project.
-
-Brevo requires only **3 environment variables** and works reliably on any hosting platform.
-
-### Email Templates
-
-#### `sendVerificationOTP(email, otp)`
-- Subject: *"Verify Your CodeLens Account"*
-- Purple gradient header (`#667eea → #764ba2`)
-- Displays the 6-digit OTP in large monospace font
-- Warning: expires in 10 minutes
-
-#### `sendPasswordResetOTP(email, otp)`
-- Subject: *"Reset Your CodeLens Password"*
-- Red gradient header (`#ff6b6b → #ee5a24`)
-- Same OTP display format
-- Warning: expires in 10 minutes, security advisory not to share
-
-### Brevo Setup for Contributors
-
-1. **Create a free account** at [brevo.com](https://www.brevo.com/pricing/) — the Free plan gives 300 emails/day, no credit card needed.
-
-2. **Generate an API key:**
-   - Log in → click your profile icon → **Settings** → **SMTP & API**
-   - Click the **API Keys** tab → **Generate a new API key**
-   - Copy the full key immediately — it is shown only once
-   - Check that its status shows **Active** (green) in the keys list
-
-3. **Add a verified sender email:**
-   - Go to **Senders, Domains & IPs** → **Senders** tab
-   - Click **Add a new sender** → enter your name and Gmail address
-   - Verify it via the confirmation email Brevo sends you
-
-4. **Add to `server/.env`:**
-   ```env
-   BREVO_API_KEY=your_api_key_here
-   BREVO_SENDER_EMAIL=yourname@gmail.com
-   BREVO_SENDER_NAME=CodeLens
-   ```
-
-> **Never commit your `BREVO_API_KEY` to Git.** `server/.env` is in `.gitignore`. Each contributor uses their own free Brevo account for local development.
+## Background Jobs, Redis & Email
+
+### Fail-Open Redis Layer
+`server/config/redis.js` connects via `ioredis` when `REDIS_URL` is configured (accepting `redis://` or `rediss://` URLs). Redis powers:
+- Shared distributed rate-limit counters (`rate-limit-redis`).
+- 5-minute caching for upcoming Codeforces contests.
+- Distributed single-flight locks inside AI briefing and GitHub sync flows.
+
+**Fail-open by design:** If `REDIS_URL` is omitted or Upstash is temporarily unreachable, CodeLens logs a warning and falls back cleanly to in-memory rate limits, direct MongoDB queries, and process-local locks — the app never crashes because of Redis.
+
+### Contest Sync & Reminder Dispatch
+- **`server/jobs/contestSync.js`:** Syncs upcoming Codeforces contests into MongoDB protected by an atomic `SyncLock` lease so horizontally scaled instances never duplicate runs.
+- **`server/jobs/contestReminderJob.js`:** Finds unsent `ContestReminder` records for soon-starting contests and dispatches reminder emails via Brevo.
+- **External cron trigger:** On free-tier Render deployments (which sleep when idle), an external scheduler such as `cron-job.org` calls `POST /api/internal/jobs/contest-reminders` with the `x-cron-secret` header.
+
+### Transactional Email Service
+CodeLens uses the **Brevo Transactional Email REST API** (`server/utils/emailService.js`) over pure HTTPS `POST` via `axios` — no SMTP ports and no Nodemailer. It sends:
+- Signup verification OTP emails.
+- Password-reset OTP emails.
+- Codeforces contest reminder emails.
+
+Free Brevo accounts allow 300 emails/day without a credit card, making local contributor testing easy.
 
 ---
 
 ## Environment Variables
 
-### Backend (`server/.env`)
+### Required Backend Variables
 
-| Variable | Required | Description |
+Validated at startup in `server/config/env.js`. Server startup fails immediately if any required variable below is missing (or if `JWT_SECRET === JWT_REFRESH_SECRET`).
+
+| Variable | Example / Format | Purpose |
 |---|---|---|
-| `PORT` | ✅ | Server port (default: `8000`) |
-| `NODE_ENV` | ✅ | `development` \| `production` |
-| `MONGO_URI` | ✅ | MongoDB Atlas connection string |
-| `JWT_SECRET` | ✅ | Secret key for access token signing (min 64 chars) |
-| `JWT_ACCESS_EXPIRES_IN` | ✅ | Access token expiry (e.g., `15m`) |
-| `JWT_REFRESH_SECRET` | ✅ | Separate secret for refresh token signing (never reuse JWT_SECRET) |
-| `JWT_REFRESH_EXPIRES_IN` | ✅ | Refresh token expiry (e.g., `30d`) |
-| `CLIENT_URL` | ✅ | Frontend origin for CORS + OAuth redirects |
-| `GITHUB_CLIENT_ID` | ✅ | GitHub OAuth App client ID |
-| `GITHUB_CLIENT_SECRET` | ✅ | GitHub OAuth App client secret |
-| `GITHUB_CALLBACK_URL` | ✅ | GitHub OAuth callback URL |
-| `GITHUB_STATE_SECRET` | Optional | JWT secret for OAuth state token (falls back to `JWT_SECRET`) |
-| `GEMINI_API_KEY` | ✅ | Google Gemini API key (from [Google AI Studio](https://aistudio.google.com/)) |
-| `NVIDIA_API_KEY` | Optional | NVIDIA NIM API key (only if NVIDIA AI features are used) |
-| `BREVO_API_KEY` | ✅ | Brevo Transactional Email API key |
-| `BREVO_SENDER_EMAIL` | ✅ | Verified sender email address in your Brevo account |
-| `BREVO_SENDER_NAME` | Optional | Display name in recipient's inbox (default: `CodeLens`) |
+| `PORT` | `8000` | HTTP server port |
+| `NODE_ENV` | `development` / `production` | Controls cookie flags, CORS localhost allowance, proxy defaults, and secret checks |
+| `MONGO_URI` | `mongodb+srv://...` | MongoDB Atlas connection string |
+| `JWT_SECRET` | 64+ char random string | Signs short-lived access tokens (`15m`) |
+| `JWT_ACCESS_EXPIRES_IN` | `15m` | Access token lifetime |
+| `JWT_REFRESH_SECRET` | Separate 64+ char random string | Signs refresh tokens (`30d`); must differ from `JWT_SECRET` |
+| `GEMINI_API_KEY` | `AIza...` | Shared platform Google Gemini API key |
+| `CLIENT_URL` | `http://localhost:5173` | Allowed frontend origin for CORS and OAuth redirects |
+| `BREVO_API_KEY` | `xkeysib-...` | Brevo transactional email API key |
+| `BREVO_SENDER_EMAIL` | `you@domain.com` | Verified sender email address in Brevo |
 
-> **Startup validation:** `config/env.js` checks for all required variables at startup and throws immediately if any are missing — the server will not start with incomplete configuration.
+Also required to enable GitHub OAuth sign-in / linking:
 
-### Frontend (`frontend/.env`)
+| Variable | Example / Format | Purpose |
+|---|---|---|
+| `GITHUB_CLIENT_ID` | OAuth App Client ID | GitHub OAuth App identifier |
+| `GITHUB_CLIENT_SECRET` | OAuth App Client Secret | GitHub OAuth App secret |
+| `GITHUB_CALLBACK_URL` | `http://localhost:8000/api/auth/github/callback` | Registered OAuth callback URL |
 
-| Variable | Description |
-|---|---|
-| `VITE_API_BASE_URL` | Backend API base URL (e.g., `http://localhost:8000/api`) |
+### Optional Security, AI, Redis & Cron Variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `JWT_REFRESH_EXPIRES_IN` | `30d` | Refresh token lifetime |
+| `BREVO_SENDER_NAME` | `CodeLens` | Email display name |
+| `CSRF_SECRET` | HMAC fallback from `JWT_SECRET` | Dedicated secret for `csrf-csrf` cookies (recommended in production) |
+| `GITHUB_STATE_SECRET` | HMAC fallback from `JWT_SECRET` | Dedicated secret for OAuth `state` JWT signing (recommended in production) |
+| `GITHUB_TOKEN_ENCRYPTION_KEY` | — | 64-char hex key for AES-256-GCM encryption of GitHub tokens at rest (recommended in production) |
+| `AI_KEY_ENCRYPTION_KEY` | HMAC derived from `GITHUB_TOKEN_ENCRYPTION_KEY` | Dedicated 64-char hex key for AES-256-GCM + AAD encryption of user BYOK Gemini keys |
+| `STRICT_PROD_SECRETS` | `false` | When `true` in production, refuse startup if recommended secrets are missing |
+| `REDIS_URL` | unset | Upstash/Redis TCP URL (`redis://` or `rediss://`) for shared limits, caching, and locks |
+| `CRON_SECRET` | unset | Shared secret checked in `x-cron-secret` header for `POST /api/internal/jobs/contest-reminders` |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Primary Gemini model |
+| `GEMINI_FALLBACK_MODEL` | `gemini-2.5-flash-lite` | Fallback model used on `429` (`none` disables fallback) |
+| `GEMINI_MAX_TOOL_ROUNDS` | `1` | Caps read-only tool rounds per APEX message (`0..2`, max 2 calls/round) |
+| `GEMINI_THINKING_BUDGET` | `512` | Thinking token budget passed to Gemini |
+| `GEMINI_TIMEOUT_MS` | `35000` | Per-call Gemini timeout in milliseconds |
+| `TRUST_PROXY_HOPS` | `1` in prod, `false` in dev | Express `trust proxy` hop count (needed behind Render) |
+| `LOG_LEVEL` | Pino default | Overrides structured log verbosity |
+
+### Frontend Variables
+
+Set inside `frontend/.env` (locally) and Vercel project settings (production):
+
+| Variable | Example | Purpose |
+|---|---|---|
+| `VITE_API_BASE_URL` | `http://localhost:8000/api` | Base URL for Axios REST calls and native `fetch` SSE streams (must include `/api`) |
 
 ---
 
-## Getting Started
+## Local Development Setup
 
 ### Prerequisites
+- **Node.js `v20+`** (CI runs `v24`) and `npm`
+- **MongoDB Atlas** cluster (or local MongoDB instance)
+- **Brevo** free account (API key + verified sender email)
+- **Google AI Studio** Gemini API key
+- **GitHub OAuth App** (configured with callback `http://localhost:8000/api/auth/github/callback`)
+- *Optional:* **Upstash Redis** database (`rediss://...`) for shared caching and rate limiting
 
-- **Node.js** v20+ (LTS recommended)
-- **MongoDB** — local instance or [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) free tier
-- **npm** v9+
-- **Brevo account** — [register free](https://www.brevo.com/pricing/) for transactional email (300 emails/day)
-- **Google Gemini API key** — from [Google AI Studio](https://aistudio.google.com/)
-- **GitHub OAuth App** — create one at [github.com/settings/developers](https://github.com/settings/developers)
-
----
-
-### Backend Setup
+### Step-by-Step Installation
 
 ```bash
-# 1. Navigate to the server directory
-cd CodeLens/server
+# 1. Clone the repository
+git clone https://github.com/kunalverma2512/CodeLens.git
+cd CodeLens
 
-# 2. Install dependencies
+# 2. Install & configure backend
+cd server
 npm install
-
-# 3. Create environment file from template
 cp .env.example .env
-# Fill in all required variables — see Environment Variables section above
 
-# 4. Start the development server
+# Generate strong secrets (paste distinct values into server/.env)
+openssl rand -hex 32   # JWT_SECRET
+openssl rand -hex 32   # JWT_REFRESH_SECRET
+openssl rand -hex 32   # CSRF_SECRET
+openssl rand -hex 32   # GITHUB_STATE_SECRET
+openssl rand -hex 32   # GITHUB_TOKEN_ENCRYPTION_KEY
+openssl rand -hex 32   # AI_KEY_ENCRYPTION_KEY
+
+# Start backend dev server (http://localhost:8000)
 npm run dev
 ```
 
-The API will be available at `http://localhost:8000`.
-
-**Health check:**
-```bash
-curl http://localhost:8000/api/health
-# → { "status": "ok", "message": "CodeLens API is running" }
-```
-
----
-
-### Frontend Setup
+In a second terminal:
 
 ```bash
-# 1. Navigate to the frontend directory
-cd CodeLens/frontend
-
-# 2. Install dependencies
+# 3. Install & configure frontend
+cd frontend
 npm install
-
-# 3. Create environment file
 echo "VITE_API_BASE_URL=http://localhost:8000/api" > .env
 
-# 4. Start the development server
+# Start Vite dev server (http://localhost:5173)
 npm run dev
 ```
 
-The app will be available at `http://localhost:5173`.
+### Verifying Local Health
 
-**Other commands:**
 ```bash
-npm run build    # Production build → dist/
-npm run preview  # Preview production build
-npm run lint     # ESLint check
+curl http://localhost:8000/api/health   # Expect HTTP 200 {"status":"ok",...}
+curl http://localhost:8000/api/ready    # Expect HTTP 200 {"status":"ready","database":"connected"}
 ```
+
+Open `http://localhost:5173` in your browser to verify the frontend loads and connects to the API.
+
+---
+
+## Testing, Quality Gates & CI/CD
+
+### Running Tests Locally
+
+```bash
+# Backend (from server/)
+cd server
+npm run lint         # ESLint
+npm test             # node --test (unit, integration, security & APEX evals)
+npm run coverage     # c8 node --test
+
+# Frontend (from frontend/)
+cd frontend
+npm run lint         # ESLint
+npm test             # Vitest run
+npm run coverage     # Vitest run --coverage
+npm run build        # Production Vite build
+
+# End-to-End Playwright (from repo root)
+npx playwright test
+
+# Lighthouse CI (from repo root, after frontend build)
+npx lhci autorun
+```
+
+### Automated GitHub Actions
+
+All workflows live in `.github/workflows/`:
+
+| Workflow | File | Triggers | What It Checks |
+|---|---|---|---|
+| **Quality Gate** | `quality-gate.yml` | Push / PR to `main` | Runs backend & frontend ESLint, unit tests with coverage, and uploads `backend` / `frontend` flags to Codecov |
+| **CodeQL Security Scan** | `codeql.yml` | Push / PR to `main` + schedule | Static security analysis for JavaScript (injections, CSRF, unsafe URL checks, auth issues) |
+| **Playwright Tests** | `playwright.yml` | Push / PR to `main`/`master` | Multi-browser smoke & auth E2E tests (Chromium, Firefox, WebKit) |
+| **Lighthouse CI** | `lighthouse.yml` | Push / PR to `main`/`master` | Builds frontend, runs 3 passes, enforces `>= 0.7` on Performance, Accessibility, Best Practices, and SEO |
+| **Release Please** | `release-please.yml` | Push to `main` | Automates semantic version bumps, Git tags, and `CHANGELOG.md` from Conventional Commits |
+| **PR Welcome Comment** | `pr-welcome.yml` | `pull_request_target` | Posts contributor welcome guidance on newly opened PRs |
+| **Close Stale Issues & PRs** | `stale.yml` | Schedule / manual dispatch | Marks and closes inactive issues and pull requests |
+
+---
+
+## Deployment Guide
+
+### Frontend Deployment (Vercel)
+- Import the repository into Vercel and set the **Root Directory** to `frontend`.
+- [`frontend/vercel.json`](./frontend/vercel.json) configures Vite builds (`npm run build` → `dist`) and SPA fallback rewrites to `/index.html`.
+- Add environment variable:
+  - `VITE_API_BASE_URL=https://<your-backend-service>.onrender.com/api`
+
+### Backend Deployment (Render)
+- Create a Render Web Service with **Root Directory** set to `server`, **Build Command** `npm install`, and **Start Command** `npm start`.
+- Set `NODE_ENV=production`, `CLIENT_URL=https://<your-frontend>.vercel.app`, and `TRUST_PROXY_HOPS=1`.
+- Set all required env vars plus dedicated production secrets (`CSRF_SECRET`, `GITHUB_STATE_SECRET`, `GITHUB_TOKEN_ENCRYPTION_KEY`, `AI_KEY_ENCRYPTION_KEY`, and optionally `STRICT_PROD_SECRETS=true`).
+- Update your GitHub OAuth App callback URL to `https://<your-backend-service>.onrender.com/api/auth/github/callback`.
+- See [`server/server-deploying.md`](./server/server-deploying.md) for the full Render checklist.
+
+### Free-Tier Cron Setup
+On free-tier Render plans that sleep when idle, use an external scheduler (such as `cron-job.org`) to dispatch upcoming Codeforces contest reminder emails:
+- **Method:** `POST`
+- **URL:** `https://<your-backend-service>.onrender.com/api/internal/jobs/contest-reminders`
+- **Schedule:** Every 10 minutes (`*/10 * * * *`)
+- **Header:** `x-cron-secret: <value matching CRON_SECRET in Render>`
 
 ---
 
 ## Design System
 
-CodeLens enforces a strict **Brutalist** design aesthetic across all UI:
+### Visual Philosophy & Palette
+CodeLens uses a **Warm Editorial Tech** light canvas built in `frontend/src/index.css`:
+- **Surfaces:** Pure White (`#FFFFFF`), Warm Paper (`#F7F5F0`), Paper Strong (`#EFEBE2`), Hairline Border (`#E5E0D5`)
+- **Ink:** Primary Ink (`#111317`), Soft Ink (`#1B1F27`), Muted (`#525866`), Subtle (`#6E7685`)
+- **Accents:** Coral (`#F15A29`), Cobalt (`#2563EB`), Emerald (`#10B981`), Amber (`#D97706`), Indigo (`#4F46E5`), Rose (`#E11D48`)
+- **Typography:** `Plus Jakarta Sans` (display headings), `Inter` (UI & prose), `JetBrains Mono` (`tabular-nums` telemetry & code)
+- **Geometry:** Sharp `0px` architectural frames across outer cards and workspace panels, paired with a sculpted pill composer inside the APEX Workspace.
 
-| Design Token | Value |
-|---|---|
-| **Colors** | Pure `black` (`#000`) and `white` (`#fff`) — no other colors |
-| **Border radius** | `rounded-none` — zero corner radius on all interactive elements |
-| **Border width** | `border-4` (4px solid borders) — thick, assertive outlines |
-| **Typography** | `font-black`, `uppercase`, `tracking-widest` or `tracking-tighter` |
-| **Header scale** | `text-5xl` to `text-9xl` — dramatically large headings |
-| **Shadows** | Offset box shadows (`shadow-[16px_16px_0_0_rgba(0,0,0,1)]`) — no blurred shadows |
-| **Spacing** | Extremely generous padding (`py-20`, `py-32`) |
-| **Hover effects** | Color inversion (white bg → black, black bg → white) or underline with `decoration-[3px]` |
-
-**Tailwind CSS version:** v4 (via `@tailwindcss/vite` plugin).
-
----
-
-## Contributing
-
-Please read [CONTRIBUTING.md](./CONTRIBUTING.md) before submitting issues or PRs.
-
-### Quick Reference
-
-**Branch naming:**
-- `feat/feature-name` — new features
-- `fix/bug-description` — bug fixes
-- `docs/description` — documentation updates
-- `chore/task-name` — dependencies, tooling
-
-**Frontend rules:**
-- No `rounded-*` classes (except `rounded-none`)
-- No colors outside black/white/grayscale
-- All headers must use `font-black uppercase`
-
-**Backend rules:**
-- `require()` is **strictly forbidden** — use ESM `import`/`export` only
-- All local imports **must** include `.js` extension
-- Follow the Controller → Service → Repository pattern
-- All request bodies must have a Zod validation schema
-- Never expose secrets or API keys in responses
-
-**PR checklist:**
-- [ ] Code passes `npm run lint`
-- [ ] UI tested on mobile and desktop viewports
-- [ ] PR description maps solution to the original GitHub issue
-- [ ] No secrets or `.env` values committed
+### Interactive Canvas Plates
+CodeLens includes custom HTML5 Canvas plates under `frontend/src/components/plates/` that render immediate CSS gradient fallbacks, pause when off-screen or tab-hidden, cap DPR at `2`, and stay static under `prefers-reduced-motion: reduce`:
+- **`PrismaticLensPlate`:** APEX Workspace optical Fresnel aperture rings, orbiting spectral focal dots, vernier ticks, and corner prism caustics that cross-fade back during active reading.
+- **`DitherMistPlate`:** Bayer 4×4 ordered dithering with organic pigment-sprinkle flecks.
+- **`OpticalRayPlate`:** Focal radiating optical rays with damped spring cursor deflection.
+- Additional domain plates include `TopoContourPlate`, `CausticSilkPlate`, `FlowFieldStreamPlate`, `GlyphFieldPlate`, `GrowthRingsPlate`, `MagneticMatrixPlate`, `MoireInterferencePlate`, and `PulseWaveformPlate`.
 
 ---
 
-## License
+## Contributing, Changelog & License
 
-This project uses the [MIT License](./LICENSE).
+### Open-Source Workflow
+CodeLens is an open-source project and welcomes contributions from developers everywhere.
+- Read [`CONTRIBUTING.md`](./CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md), and [`WORKFLOW.md`](./WORKFLOW.md) before opening a pull request.
+- Use **Conventional Commits** (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`) so Release Please can version releases and update [`CHANGELOG.md`](./CHANGELOG.md) automatically.
+- Ensure ESLint, unit tests, and build checks pass locally before pushing.
 
----
-
-<div align="center">
-  <strong>CodeLens — Stop the Guesswork. Dictate the Path.</strong><br>
-  Built with ❤️ for the developer community as part of GSSoC 2026.
-</div>
+### License
+Released under the **MIT License**. See [`LICENSE`](./LICENSE) for full details.
