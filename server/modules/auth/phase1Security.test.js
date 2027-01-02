@@ -306,6 +306,17 @@ describe("Phase 1 — errorHandler & OTP helper", () => {
     errorHandler(new ApiError(400, "Invalid OTP"), {}, res3, () => {});
     assert.equal(res3.statusCode, 400);
     assert.equal(res3.body.message, "Invalid OTP");
+
+    const res4 = makeRes();
+    errorHandler(
+      new ApiError(503, "Email delivery unavailable", "EMAIL_DELIVERY_UNAVAILABLE"),
+      {},
+      res4,
+      () => {}
+    );
+    assert.equal(res4.statusCode, 503);
+    assert.equal(res4.body.code, "EMAIL_DELIVERY_UNAVAILABLE");
+    assert.equal(res4.body.message, "Email delivery unavailable");
   });
 
   it("handles duplicate key error with missing keyValue and sanitizes CastError", () => {

@@ -25,7 +25,8 @@ const errorHandler = (err, req, res, _next) => {
         { err, requestId: req?.id, path: req?.originalUrl, method: req?.method },
         "Operational server error"
       );
-      message = isProd ? "Internal Server Error" : err.message;
+      const isSafeCoded503 = statusCode === 503 && Boolean(err.code);
+      message = isProd && !isSafeCoded503 ? "Internal Server Error" : err.message;
     } else {
       message = err.message;
     }

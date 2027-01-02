@@ -311,6 +311,101 @@ describe("Phase A — Brevo email privacy, textContent, OTP cooldown & rollback"
     await assert.rejects(() => AuthService.forgotPassword({ email: "u@example.com" }));
     assert.equal(rolledBack, true);
   });
+
+  it("sanitizes Brevo 401 unrecognised IP AxiosError into safe 503 without leaking api-key", async () => {
+    const secretKey = "xkeysib-super-secret-test-key-should-never-leak";
+    process.env.BREVO_API_KEY = secretKey;
+    process.env.BREVO_SENDER_EMAIL = "noreply@codelens.test";
+
+    axios.post = async () => {
+      const axiosErr = new Error("Request failed with status code 401");
+      axiosErr.response = {
+        status: 401,
+        data: {
+          code: "unauthorized",
+          message:
+            "We have detected you are using an unrecognised IP address 104.28.199.147. Add it at https://app.brevo.com/security/authorised_ips",
+        },
+      };
+      axiosErr.config = { headers: { "api-key": secretKey } };
+      throw axiosErr;
+    };
+
+    await assert.rejects(
+      () => sendVerificationOTP("user@example.com", "654321"),
+      (err) => {
+        assert.ok(err instanceof ApiError);
+        assert.equal(err.statusCode, 503);
+        assert.equal(err.code, "EMAIL_DELIVERY_UNAVAILABLE");
+        assert.ok(!String(err.message).includes(secretKey));
+        assert.ok(!String(err.stack || "").includes(secretKey));
+        assert.equal(err.config, undefined);
+        return true;
+      }
+    );
+  });
+
+  it("register rolls back user and OTP and propagates 503 EMAIL_DELIVERY_UNAVAILABLE when Brevo fails", async () => {
+    const origCreateUser = AuthRepository.createUser;
+    const origDeleteUserById = AuthRepository.deleteUserById;
+    const origFindByEmail = AuthRepository.findUserByEmailWithoutPassword;
+    const origCreateOtp = AuthRepository.createOtp;
+    const origDeleteOtp = AuthRepository.deleteOtp;
+
+    let deletedUserId = null;
+    let deletedOtpArgs = null;
+
+    AuthRepository.findUserByEmailWithoutPassword = async () => null;
+    AuthRepository.createUser = async (data) => ({
+      _id: "new-user-123",
+      name: data.name,
+      email: data.email,
+      isVerified: false,
+    });
+    AuthRepository.createOtp = async () => ({ _id: "otp-new-1" });
+    AuthRepository.deleteOtp = async (email, purpose) => {
+      deletedOtpArgs = { email, purpose };
+    };
+    AuthRepository.deleteUserById = async (id) => {
+      deletedUserId = id;
+    };
+
+    process.env.BREVO_API_KEY = "test-brevo-key";
+    process.env.BREVO_SENDER_EMAIL = "noreply@codelens.test";
+    axios.post = async () => {
+      const err = new Error("Request failed with status code 401");
+      err.response = {
+        status: 401,
+        data: { code: "unauthorized", message: "unrecognised IP address" },
+      };
+      throw err;
+    };
+
+    try {
+      await assert.rejects(
+        () =>
+          AuthService.register({
+            name: "Test User",
+            email: "newuser@example.com",
+            password: "Password@123",
+          }),
+        (err) => {
+          assert.ok(err instanceof ApiError);
+          assert.equal(err.statusCode, 503);
+          assert.equal(err.code, "EMAIL_DELIVERY_UNAVAILABLE");
+          return true;
+        }
+      );
+      assert.equal(deletedUserId, "new-user-123");
+      assert.deepEqual(deletedOtpArgs, { email: "newuser@example.com", purpose: "signup" });
+    } finally {
+      AuthRepository.createUser = origCreateUser;
+      AuthRepository.deleteUserById = origDeleteUserById;
+      AuthRepository.findUserByEmailWithoutPassword = origFindByEmail;
+      AuthRepository.createOtp = origCreateOtp;
+      AuthRepository.deleteOtp = origDeleteOtp;
+    }
+  });
 });
 
 describe("Phase A — Codeforces handle-switch purge & GitHub partial-failure cache guard", () => {

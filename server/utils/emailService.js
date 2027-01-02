@@ -1,5 +1,6 @@
 import axios from "axios";
 import "dotenv/config";
+import ApiError from "./ApiError.js";
 import logger, { maskEmail } from "./logger.js";
 
 // ── Brevo Transactional Email API ─────────────────────────────────────────────
@@ -21,16 +22,18 @@ const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
 
 // ── Internal helper — all sends go through here ───────────────────────────────
 const sendEmail = async ({ to, subject, htmlContent, textContent }) => {
-  const apiKey = process.env.BREVO_API_KEY;
-  const senderEmail = process.env.BREVO_SENDER_EMAIL;
+  const apiKey = String(process.env.BREVO_API_KEY || "").trim();
+  const senderEmail = String(process.env.BREVO_SENDER_EMAIL || "").trim();
   const senderName = process.env.BREVO_SENDER_NAME || "CodeLens";
 
-  // Guard: fail fast with readable messages if env is missing
-  if (!apiKey) {
-    throw new Error("[emailService] BREVO_API_KEY is not set. Add it to server/.env");
-  }
-  if (!senderEmail) {
-    throw new Error("[emailService] BREVO_SENDER_EMAIL is not set. Add it to server/.env");
+  // Guard: fail fast with a safe coded error if email config is missing
+  if (!apiKey || !senderEmail) {
+    logger.error("Brevo email service is missing required configuration");
+    throw new ApiError(
+      503,
+      "Email delivery is temporarily unavailable. Please try again shortly or continue with GitHub.",
+      "EMAIL_SERVICE_UNCONFIGURED"
+    );
   }
 
   // Brevo API payload — matches POST /v3/smtp/email schema exactly
@@ -47,13 +50,43 @@ const sendEmail = async ({ to, subject, htmlContent, textContent }) => {
 
   logger.info({ recipient: maskEmail(to), subject }, "Sending transactional email via Brevo API");
 
-  await axios.post(BREVO_API_URL, payload, {
-    timeout: 10_000,
-    headers: {
-      "api-key": apiKey, // Brevo auth header — NOT "Authorization: Bearer"
-      "Content-Type": "application/json",
-    },
-  });
+  try {
+    await axios.post(BREVO_API_URL, payload, {
+      timeout: 10_000,
+      headers: {
+        "api-key": apiKey, // Brevo auth header — NOT "Authorization: Bearer"
+        "Content-Type": "application/json",
+      },
+    });
+  } catch (err) {
+    // Extract only safe diagnostic fields — never log or rethrow AxiosError/err.config (holds api-key)
+    const brevoStatus = err?.response?.status ?? null;
+    const brevoCode = err?.response?.data?.code ?? null;
+    const brevoMessage =
+      err?.response?.data?.message || err?.message || "Unknown Brevo error";
+    const errCode = err?.code ?? null;
+
+    if (
+      brevoStatus === 401 &&
+      /unrecognised ip|unrecognized ip|authorised_ips|authorized_ips/i.test(String(brevoMessage))
+    ) {
+      logger.error(
+        { recipient: maskEmail(to), subject, brevoStatus, brevoCode, brevoMessage },
+        "Brevo rejected server IP — disable Authorized IPs at https://app.brevo.com/security/authorised_ips for dynamic hosts like Render"
+      );
+    } else {
+      logger.error(
+        { recipient: maskEmail(to), subject, brevoStatus, brevoCode, brevoMessage, errCode },
+        "Brevo transactional email delivery failed"
+      );
+    }
+
+    throw new ApiError(
+      503,
+      "We couldn't send the email right now. Please try again shortly or continue with GitHub.",
+      "EMAIL_DELIVERY_UNAVAILABLE"
+    );
+  }
 
   logger.info({ recipient: maskEmail(to), subject }, "Transactional email delivered via Brevo API");
 };

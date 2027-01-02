@@ -171,6 +171,7 @@ class AuthService {
 
     const { accessToken, refreshToken } = this.#generateTokenPair(user);
 
+    user.activity = user.activity || {};
     user.activity.lastActive = new Date();
     await user.save();
 
