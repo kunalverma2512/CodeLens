@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.4.2](https://github.com/kunalverma2512/CodeLens/compare/v1.4.1...v1.4.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **auth:** sanitize Brevo delivery errors and return actionable 503 instead of raw 500 ([e99e483](https://github.com/kunalverma2512/CodeLens/commit/e99e483b5ecb06f9063ac4ffb2a37d79f8e04aa2))
+* **auth:** sanitize Brevo email failures and return actionable 503 errors ([ca1b028](https://github.com/kunalverma2512/CodeLens/commit/ca1b0287d3e8cc8acfb30cdc6ffc8fb38fd4d1c8))
+* **security:** avoid logging derived API key presence flag in emailService ([9d29195](https://github.com/kunalverma2512/CodeLens/commit/9d29195f1a7639cfe6b1da0a11ab86db778eb01f))
+
 ## [1.4.1](https://github.com/kunalverma2512/CodeLens/compare/v1.4.0...v1.4.1) (2026-12-29)
 
 
