@@ -28,10 +28,7 @@ const sendEmail = async ({ to, subject, htmlContent, textContent }) => {
 
   // Guard: fail fast with a safe coded error if email config is missing
   if (!apiKey || !senderEmail) {
-    logger.error(
-      { hasApiKey: Boolean(apiKey), hasSenderEmail: Boolean(senderEmail) },
-      "Brevo email service is missing required configuration"
-    );
+    logger.error("Brevo email service is missing required configuration");
     throw new ApiError(
       503,
       "Email delivery is temporarily unavailable. Please try again shortly or continue with GitHub.",
